@@ -8,8 +8,11 @@ from __future__ import annotations
 import errno
 import hashlib
 import os
+import queue
 import shutil
 import stat
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -231,18 +234,67 @@ def snapshot(root: str | os.PathLike, cancel: CancelFn = _never,
     return snap
 
 
+PIPELINE_MIN = 8 * 1024 * 1024   # ab dieser Größe: Lesen und Rechnen überlappen
+
+
 def _hash_file(path: str, progress: ProgressFn, cancel: CancelFn) -> bytes:
+    """BLAKE2b einer Datei. Große Dateien: ein Hilfsthread liest schon den nächsten
+    Block, während der aktuelle gerechnet wird (Lesen und hashlib geben das GIL frei)."""
     h = hashlib.blake2b(digest_size=32)
-    with open(path, "rb", buffering=0) as f:
-        while True:
-            if cancel():
-                raise Cancelled()
-            buf = f.read(CHUNK)
-            if not buf:
-                break
-            h.update(buf)
-            progress(len(buf))
-    return h.digest()
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        try:
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_SEQUENTIAL)   # größeres Vorauslesen
+        except (AttributeError, OSError):
+            pass
+        if os.fstat(fd).st_size < PIPELINE_MIN:
+            while True:
+                if cancel():
+                    raise Cancelled()
+                buf = os.read(fd, CHUNK)
+                if not buf:
+                    break
+                h.update(buf)
+                progress(len(buf))
+            return h.digest()
+
+        q: queue.Queue = queue.Queue(maxsize=2)
+        stop = threading.Event()
+
+        def reader() -> None:
+            try:
+                while not stop.is_set():
+                    buf = os.read(fd, CHUNK)
+                    q.put(buf)
+                    if not buf:
+                        return
+            except BaseException as e:  # noqa: BLE001 – an den Rechen-Thread weiterreichen
+                q.put(e)
+
+        t = threading.Thread(target=reader, name="simplinky-read", daemon=True)
+        t.start()
+        try:
+            while True:
+                if cancel():
+                    raise Cancelled()
+                item = q.get()
+                if isinstance(item, BaseException):
+                    raise item
+                if not item:
+                    break
+                h.update(item)
+                progress(len(item))
+        finally:
+            stop.set()
+            while t.is_alive():          # Leser ggf. aus q.put() befreien
+                try:
+                    q.get_nowait()
+                except queue.Empty:
+                    pass
+                t.join(0.05)
+        return h.digest()
+    finally:
+        os.close(fd)
 
 
 def verify_tree(src: str | os.PathLike, dst: str | os.PathLike, deep: bool,
@@ -276,15 +328,35 @@ def verify_tree(src: str | os.PathLike, dst: str | os.PathLike, deep: bool,
             return problems
     if problems or not deep:
         return problems
-    for rel, e in a.items():
-        if e[0] != "f":
-            continue
-        ha = _hash_file(os.path.join(src, rel), progress, cancel)
-        hb = _hash_file(os.path.join(dst, rel), _noop, cancel)
-        if ha != hb:
-            problems.append(_("Inhalt unterschiedlich: {p}", p=rel))
-            if len(problems) > 50:
-                break
+    # Quelle und Kopie gleichzeitig prüfen: die Zeit richtet sich nach dem
+    # langsameren Laufwerk statt nach der Summe beider.
+    abort = threading.Event()
+
+    def stop() -> bool:
+        return abort.is_set() or cancel()
+
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="simplinky-verify") as pool:
+        for rel, e in a.items():
+            if e[0] != "f":
+                continue
+            if cancel():
+                raise Cancelled()
+            pa, pb = os.path.join(src, rel), os.path.join(dst, rel)
+            if e[1] < PIPELINE_MIN:      # kleine Dateien: Thread-Aufwand lohnt nicht
+                ha = _hash_file(pa, progress, cancel)
+                hb = _hash_file(pb, _noop, cancel)
+            else:
+                fa = pool.submit(_hash_file, pa, progress, stop)
+                fb = pool.submit(_hash_file, pb, _noop, stop)
+                try:
+                    ha, hb = fa.result(), fb.result()
+                except BaseException:
+                    abort.set()          # die andere Seite nicht unnötig zu Ende lesen
+                    raise
+            if ha != hb:
+                problems.append(_("Inhalt unterschiedlich: {p}", p=rel))
+                if len(problems) > 50:
+                    break
     return problems
 
 
