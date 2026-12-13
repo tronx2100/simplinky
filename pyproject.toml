@@ -1,6 +1,6 @@
 [project]
 name = "simplinky"
-version = "0.1.0"
+version = "0.1.1"
 description = "Ordner sicher auf ein schnelleres Laufwerk verschieben und per Symlink verlinken – mit Rückweg per Knopfdruck."
 readme = "README.md"
 license = { file = "LICENSE" }
