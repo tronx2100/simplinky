@@ -8,7 +8,9 @@ import sys
 
 def main() -> int:
     if os.geteuid() == 0:
-        print("Simplinky bitte als normaler Benutzer starten, nicht als root.", file=sys.stderr)
+        from .i18n import _, set_language
+        set_language("auto")
+        print(_("Simplinky bitte als normaler Benutzer starten, nicht als root."), file=sys.stderr)
         return 1
 
     from PySide6.QtWidgets import QApplication, QMessageBox
@@ -17,6 +19,7 @@ def main() -> int:
     from . import operations as O
     from . import state as S
     from .drives import list_drives
+    from .i18n import _, set_language
     from .ui.main_window import MainWindow
     from .ui.theme import ThemeManager
 
@@ -26,11 +29,12 @@ def main() -> int:
     app.setDesktopFileName("simplinky")
     app.setStyle("Fusion")
     themes = ThemeManager()
+    set_language(themes.settings.value("ui/language", "auto"))
     themes.apply(app)
 
     lock = S.InstanceLock()
     if not lock.acquire():
-        QMessageBox.warning(None, "Simplinky", "Simplinky läuft bereits.")
+        QMessageBox.warning(None, "Simplinky", _("Simplinky läuft bereits."))
         return 1
 
     registry = S.Registry()

@@ -6,6 +6,11 @@ import os
 from dataclasses import dataclass
 
 
+def N_(s: str) -> str:
+    """Markiert Text zur Übersetzung (übersetzt wird bei der Anzeige)."""
+    return s
+
+
 @dataclass(frozen=True)
 class Suggestion:
     rel: str
@@ -15,22 +20,22 @@ class Suggestion:
 
 
 SUGGESTIONS: list[Suggestion] = [
-    Suggestion(".lmstudio", "LM Studio", "KI-Modelle laden spürbar schneller"),
-    Suggestion(".ollama", "Ollama", "KI-Modelle laden spürbar schneller"),
-    Suggestion(".cache", "Cache", "Browser-Cache, pip, HuggingFace, Thumbnails …"),
-    Suggestion(".mozilla", "Firefox", "Profile & Sitzungen"),
-    Suggestion(".config/google-chrome", "Google Chrome", "Profile & Sitzungen"),
-    Suggestion(".config/chromium", "Chromium", "Profile & Sitzungen"),
-    Suggestion(".config/BraveSoftware", "Brave", "Profile & Sitzungen"),
-    Suggestion(".config/vivaldi", "Vivaldi", "Profile & Sitzungen"),
-    Suggestion(".config/microsoft-edge", "Microsoft Edge", "Profile & Sitzungen"),
-    Suggestion(".local/share/comfyui", "ComfyUI", "Modelle & Ausgaben"),
-    Suggestion(".npm", "npm", "Paket-Cache", default=False),
-    Suggestion(".cargo", "Cargo", "Rust-Pakete & Build-Cache", default=False),
-    Suggestion(".rustup", "Rustup", "Rust-Toolchains", default=False),
-    Suggestion(".gradle", "Gradle", "Build-Cache", default=False),
-    Suggestion(".m2", "Maven", "Paket-Cache", default=False),
-    Suggestion("go/pkg", "Go", "Modul-Cache", default=False),
+    Suggestion(".lmstudio", "LM Studio", N_("KI-Modelle laden spürbar schneller")),
+    Suggestion(".ollama", "Ollama", N_("KI-Modelle laden spürbar schneller")),
+    Suggestion(".cache", N_("Cache"), N_("Browser-Cache, pip, HuggingFace, Thumbnails …")),
+    Suggestion(".mozilla", "Firefox", N_("Profile & Sitzungen")),
+    Suggestion(".config/google-chrome", "Google Chrome", N_("Profile & Sitzungen")),
+    Suggestion(".config/chromium", "Chromium", N_("Profile & Sitzungen")),
+    Suggestion(".config/BraveSoftware", "Brave", N_("Profile & Sitzungen")),
+    Suggestion(".config/vivaldi", "Vivaldi", N_("Profile & Sitzungen")),
+    Suggestion(".config/microsoft-edge", "Microsoft Edge", N_("Profile & Sitzungen")),
+    Suggestion(".local/share/comfyui", "ComfyUI", N_("Modelle & Ausgaben")),
+    Suggestion(".npm", "npm", N_("Paket-Cache"), default=False),
+    Suggestion(".cargo", "Cargo", N_("Rust-Pakete & Build-Cache"), default=False),
+    Suggestion(".rustup", "Rustup", N_("Rust-Toolchains"), default=False),
+    Suggestion(".gradle", "Gradle", N_("Build-Cache"), default=False),
+    Suggestion(".m2", "Maven", N_("Paket-Cache"), default=False),
+    Suggestion("go/pkg", "Go", N_("Modul-Cache"), default=False),
 ]
 
 

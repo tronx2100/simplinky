@@ -9,6 +9,7 @@ import subprocess
 from dataclasses import dataclass
 
 from .fsutil import disk_free
+from .i18n import _
 
 # Dateisysteme, die Symlinks, Rechte und ns-Zeitstempel sauber können
 SUPPORTED_FS = {"ext2", "ext3", "ext4", "btrfs", "xfs", "f2fs", "zfs", "bcachefs", "jfs", "reiserfs", "nilfs2"}
@@ -61,11 +62,11 @@ class Drive:
         if self.transport == "nvme" and self.pcie_gen:
             t = f"PCIe {self.pcie_gen}.0 ×{self.pcie_width}"
             if self.throttled:
-                t += f"  (kann {self.pcie_max_gen}.0 ×{self.pcie_max_width})"
+                t += "  (" + _("kann {gen}.0 ×{width}", gen=self.pcie_max_gen, width=self.pcie_max_width) + ")"
             return t
         if self.transport == "sata":
             return "SATA HDD" if self.rotational else "SATA SSD"
-        return (self.transport or "lokal").upper()
+        return (self.transport or _("lokal")).upper()
 
     @property
     def title(self) -> str:

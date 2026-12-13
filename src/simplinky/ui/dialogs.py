@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (QCheckBox, QDialog, QFrame, QHBoxLayout, QLabel, 
                                QScrollArea, QVBoxLayout, QWidget)
 
 from ..fsutil import human
+from ..i18n import _, language
 from ..recommended import Suggestion
 from .widgets import SizeService
 
@@ -28,7 +29,7 @@ def _header(lay: QVBoxLayout, eyebrow: str, title: str, text: str = "") -> None:
 def _buttons(lay: QVBoxLayout, ok_text: str, dlg: QDialog, ok_name: str = "primary") -> QPushButton:
     row = QHBoxLayout()
     row.addStretch(1)
-    cancel = QPushButton("Abbrechen")
+    cancel = QPushButton(_("Abbrechen"))
     cancel.clicked.connect(dlg.reject)
     ok = QPushButton(ok_text)
     ok.setObjectName(ok_name)
@@ -45,21 +46,21 @@ class RecommendDialog(QDialog):
 
     def __init__(self, items: list[tuple[Suggestion, str]], sizes: SizeService, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Empfohlene Ordner")
+        self.setWindowTitle(_("Empfohlene Ordner"))
         self.setMinimumWidth(560)
         self.sizes = sizes
         lay = QVBoxLayout(self)
         lay.setContentsMargins(24, 22, 24, 20)
         lay.setSpacing(10)
-        _header(lay, "EMPFOHLEN", "Diese Ordner profitieren vom schnellen Laufwerk",
-                "Gefunden in deinem Home-Ordner. Häkchen setzen, was verschoben werden soll.")
+        _header(lay, _("EMPFOHLEN"), _("Diese Ordner profitieren vom schnellen Laufwerk"),
+                _("Gefunden in deinem Home-Ordner. Häkchen setzen, was verschoben werden soll."))
         self.checks: list[tuple[QCheckBox, str, QLabel]] = []
         body = QWidget()
         bl = QVBoxLayout(body)
         bl.setContentsMargins(0, 6, 0, 6)
         bl.setSpacing(6)
         if not items:
-            lb = QLabel("Keine bekannten Ordner gefunden – oder sie sind bereits verlinkt. 🎉")
+            lb = QLabel(_("Keine bekannten Ordner gefunden – oder sie sind bereits verlinkt. 🎉"))
             lb.setObjectName("muted")
             bl.addWidget(lb)
         for sug, path in items:
@@ -69,8 +70,8 @@ class RecommendDialog(QDialog):
             rl.setContentsMargins(12, 8, 12, 8)
             cb = QCheckBox()
             cb.setChecked(sug.default)
-            text = QLabel(f"<b>{sug.title}</b> &nbsp;<span style='opacity:.7'>{path}</span><br>"
-                          f"<small>{sug.why}</small>")
+            text = QLabel(f"<b>{_(sug.title)}</b> &nbsp;<span style='opacity:.7'>{path}</span><br>"
+                          f"<small>{_(sug.why)}</small>")
             text.setTextFormat(Qt.RichText)
             size = QLabel(human(sizes.get(path)))
             size.setObjectName("muted")
@@ -86,7 +87,7 @@ class RecommendDialog(QDialog):
         scroll.setWidget(body)
         scroll.setMinimumHeight(min(420, 70 * max(1, len(items)) + 20))
         lay.addWidget(scroll)
-        ok = _buttons(lay, "Auswahl übernehmen", self)
+        ok = _buttons(lay, _("Auswahl übernehmen"), self)
         ok.setEnabled(bool(items))
         sizes.sizeReady.connect(self._size)
 
@@ -148,7 +149,7 @@ class ConfirmDialog(QDialog):
             lb.setObjectName("badgeWarn")
             lay.addWidget(lb)
 
-        self.deep = QCheckBox("Gründlich prüfen – Prüfsummen über alle Dateien (sicherer, etwas langsamer)")
+        self.deep = QCheckBox(_("Gründlich prüfen – Prüfsummen über alle Dateien (sicherer, etwas langsamer)"))
         self.deep.setChecked(deep)
         lay.addSpacing(6)
         lay.addWidget(self.deep)
@@ -157,6 +158,8 @@ class ConfirmDialog(QDialog):
 
 
 def about_text(version: str) -> str:
+    if language() == "en":
+        return _("ABOUT_HTML", version=version)
     return (f"<h2>Simplinky {version}</h2>"
             "<p>Verschiebt Ordner auf ein schnelleres Laufwerk und hinterlässt am Ursprung "
             "einen Link – Programme merken keinen Unterschied, laden aber schneller.</p>"
@@ -165,4 +168,5 @@ def about_text(version: str) -> str:
             "geprüfte Kopie zeigt. Unterbrochene Vorgänge werden beim nächsten Start "
             "automatisch sicher aufgelöst.</p>"
             "<p>Alle verschobenen Ordner liegen im Ziel unter <code>Simplinky/</code> und lassen "
-            "sich jederzeit per <b>Zurückholen</b> an den Ursprung zurückbringen.</p>")
+            "sich jederzeit per <b>Zurückholen</b> an den Ursprung zurückbringen.</p>"
+            "<p>Lizenz: PolyForm Noncommercial 1.0.0</p>")

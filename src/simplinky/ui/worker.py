@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, Signal, Slot
 from .. import operations as O
 from .. import state as S
 from ..fsutil import Cancelled, SimplinkyError
+from ..i18n import _
 
 
 class _Reporter:
@@ -65,25 +66,25 @@ class OpWorker(QObject):
             kind = task[0]
             try:
                 if kind == "move":
-                    _, src, target = task
-                    self.taskStarted.emit(i, len(self.tasks), f"Verschiebe {src}")
+                    src, target = task[1], task[2]
+                    self.taskStarted.emit(i, len(self.tasks), _("Verschiebe {p}", p=src))
                     O.move_folder(src, target, self.registry, self.opts, rep)
                 else:
-                    _, entry_id = task
+                    entry_id = task[1]
                     entry = next((e for e in self.registry.entries if e.id == entry_id), None)
                     if entry is None:
-                        raise SimplinkyError("Eintrag nicht mehr vorhanden.")
-                    self.taskStarted.emit(i, len(self.tasks), f"Hole {entry.source} zurück")
+                        raise SimplinkyError(_("Eintrag nicht mehr vorhanden."))
+                    self.taskStarted.emit(i, len(self.tasks), _("Hole {p} zurück", p=entry.source))
                     O.restore_entry(entry, self.registry, self.opts, rep)
                 ok += 1
             except Cancelled:
                 cancelled = True
-                self.logged.emit("⏹ Abgebrochen – nichts wurde verändert.")
+                self.logged.emit(_("⏹ Abgebrochen – nichts wurde verändert."))
                 break
             except SimplinkyError as e:
                 errors.append(str(e))
                 self.logged.emit(f"✕ {e}")
             except Exception as e:  # noqa: BLE001 – alles melden, nichts verschlucken
                 errors.append(f"{type(e).__name__}: {e}")
-                self.logged.emit(f"✕ Unerwarteter Fehler: {e}\n{traceback.format_exc()}")
+                self.logged.emit(_("✕ Unerwarteter Fehler: {err}\n{tb}", err=e, tb=traceback.format_exc()))
         self.finished.emit(ok, errors, cancelled)

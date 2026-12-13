@@ -33,6 +33,7 @@ install -Dm755 dist/simplinky                "${ROOT}/usr/bin/simplinky"
 install -Dm644 assets/simplinky.desktop      "${ROOT}/usr/share/applications/simplinky.desktop"
 install -Dm644 assets/simplinky.svg          "${ROOT}/usr/share/icons/hicolor/scalable/apps/simplinky.svg"
 install -Dm644 README.md                     "${ROOT}/usr/share/doc/simplinky/README.md"
+install -Dm644 README.de.md                  "${ROOT}/usr/share/doc/simplinky/README.de.md"
 install -Dm644 packaging/copyright           "${ROOT}/usr/share/doc/simplinky/copyright"
 printf 'simplinky (%s) unstable; urgency=low\n\n  * Release %s\n\n -- tronx2100 <123514006+tronx2100@users.noreply.github.com>  %s\n' \
     "${VERSION}" "${VERSION}" "$(date -R)" | gzip -9n > "${ROOT}/usr/share/doc/simplinky/changelog.gz"

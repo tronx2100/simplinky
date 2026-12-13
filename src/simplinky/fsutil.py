@@ -13,6 +13,7 @@ import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
+from .i18n import _, decimal
 
 CHUNK = 16 * 1024 * 1024
 
@@ -153,7 +154,7 @@ def copy_tree(src: str | os.PathLike, dst: str | os.PathLike,
     """
     src, dst = os.fspath(src), os.fspath(dst)
     if os.path.lexists(dst):
-        raise SimplinkyError(f"Zielordner existiert bereits: {dst}")
+        raise SimplinkyError(_("Zielordner existiert bereits: {p}", p=dst))
     root_dev = os.lstat(src).st_dev
     skipped: list[str] = []
     dirs_done: list[tuple[str, str]] = []
@@ -173,7 +174,7 @@ def copy_tree(src: str | os.PathLike, dst: str | os.PathLike,
                 mode = st.st_mode
                 if stat.S_ISDIR(mode):
                     if st.st_dev != root_dev:
-                        raise SimplinkyError(f"Enthält einen eingehängten Ordner: {s}")
+                        raise SimplinkyError(_("Enthält einen eingehängten Ordner: {p}", p=s))
                     os.mkdir(d, 0o700)
                     dirs_done.append((s, d))
                     stack.append((s, d))
@@ -255,23 +256,23 @@ def verify_tree(src: str | os.PathLike, dst: str | os.PathLike, deep: bool,
     for rel in sorted(set(a) | set(b)):
         ea, eb = a.get(rel), b.get(rel)
         if ea is None:
-            problems.append(f"Zusätzlich im Ziel: {rel}")
+            problems.append(_("Zusätzlich im Ziel: {p}", p=rel))
             continue
         if eb is None:
-            problems.append(f"Fehlt im Ziel: {rel}")
+            problems.append(_("Fehlt im Ziel: {p}", p=rel))
             continue
         if ea[0] != eb[0]:
-            problems.append(f"Typ unterschiedlich: {rel}")
+            problems.append(_("Typ unterschiedlich: {p}", p=rel))
             continue
         if ea[0] == "f":
             if ea[1] != eb[1]:
-                problems.append(f"Größe unterschiedlich: {rel}")
+                problems.append(_("Größe unterschiedlich: {p}", p=rel))
             elif ea[2] != eb[2]:
-                problems.append(f"Zeitstempel unterschiedlich: {rel}")
+                problems.append(_("Zeitstempel unterschiedlich: {p}", p=rel))
         elif ea[0] == "l" and ea[1] != eb[1]:
-            problems.append(f"Link-Ziel unterschiedlich: {rel}")
+            problems.append(_("Link-Ziel unterschiedlich: {p}", p=rel))
         if len(problems) > 50:
-            problems.append("… weitere Abweichungen ausgelassen")
+            problems.append(_("… weitere Abweichungen ausgelassen"))
             return problems
     if problems or not deep:
         return problems
@@ -281,7 +282,7 @@ def verify_tree(src: str | os.PathLike, dst: str | os.PathLike, deep: bool,
         ha = _hash_file(os.path.join(src, rel), progress, cancel)
         hb = _hash_file(os.path.join(dst, rel), _noop, cancel)
         if ha != hb:
-            problems.append(f"Inhalt unterschiedlich: {rel}")
+            problems.append(_("Inhalt unterschiedlich: {p}", p=rel))
             if len(problems) > 50:
                 break
     return problems
@@ -299,7 +300,7 @@ def safe_rmtree(path: str | os.PathLike, allowed_parents: list[str | os.PathLike
             ok = True
             break
     if not ok:
-        raise SimplinkyError(f"Sicherheitssperre: Löschen außerhalb erlaubter Bereiche verweigert ({p})")
+        raise SimplinkyError(_("Sicherheitssperre: Löschen außerhalb erlaubter Bereiche verweigert ({p})", p=p))
     if os.path.islink(p):
         os.unlink(p)
     elif os.path.isdir(p):
@@ -334,6 +335,6 @@ def human(n: float | int | None) -> str:
         if abs(n) < 1000 or unit == "PB":
             if unit == "B":
                 return f"{int(n)} B"
-            return f"{n:.1f} {unit}".replace(".", ",")
+            return decimal(f"{n:.1f} {unit}")
         n /= 1000
     return f"{n:.1f} PB"

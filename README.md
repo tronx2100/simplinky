@@ -1,59 +1,68 @@
 # Simplinky
 
-**Ordner aufs schnelle Laufwerk – sicher verlinkt, jederzeit zurückholbar.**
+🇩🇪 [Deutsche Version](README.de.md)
 
-Viele B550-Boards binden nur den CPU-M.2-Slot (M1) mit PCIe 4.0 an, der Chipsatz-Slot (M2)
-läuft mit PCIe 3.0 (~3500 MB/s). Liegt das System auf der langsameren NVMe, profitieren
-Ordner wie `~/.lmstudio` (KI-Modelle), `~/.cache` oder Browser-Profile enorm davon, auf die
-schnelle NVMe umzuziehen. Simplinky erledigt das per Knopfdruck. Am Ursprung bleibt ein
-Symlink zurück, sodass Programme keinen Unterschied bemerken.
+**Move folders onto your fast drive – safely linked, restorable any time.**
 
-![Simplinky – dunkles Thema](docs/screenshot-dunkel.png)
-![Simplinky – helles Thema](docs/screenshot-hell.png)
+Many B550 motherboards wire only the CPU M.2 slot (M1) with PCIe 4.0. The chipset slot (M2)
+runs at PCIe 3.0 (~3500 MB/s). If your system lives on the slower NVMe, folders like
+`~/.lmstudio` (AI models), `~/.cache` or browser profiles benefit hugely from moving to the
+fast one. Simplinky does that with one click and leaves a symlink at the original location,
+so your applications never notice the difference. They just load faster.
 
-## Bedienung
+![Simplinky – dark theme](docs/screenshot-en.png)
 
-1. **Links (Quelle):** Ordner per Häkchen wählen oder **★ Empfohlen** nutzen.
-2. **Rechts (Ziel):** Laufwerk wählen. Simplinky zeigt die PCIe-Anbindung jeder NVMe,
-   markiert das schnellste Laufwerk und warnt bei gedrosselter Anbindung.
-3. **Verschieben →**. Die Ordner landen unter `<Ziel>/Simplinky/<originaler Pfad>`.
-4. **← Zurückholen** bringt sie jederzeit wieder an den Ursprung.
+## How it works
 
-Speicherbalken an Quelle und Ziel zeigen vorab gestreift an, wie viel danach frei bzw.
-belegt ist.
+1. **Left (source):** tick folders, or use **★ Recommended**.
+2. **Right (destination):** pick a drive. Simplinky shows the PCIe link of every NVMe,
+   marks the fastest drive and warns about throttled connections.
+3. **Move →**. Folders are stored under `<destination>/Simplinky/<original path>`.
+4. **← Restore** brings them back to where they came from, at any time.
 
-## Sicherheit
+Space bars for source and destination show in advance (striped) how much will be
+used or freed. The language follows your system (English/German) and can be changed under
+**Appearance → Language**, next to light/dark mode and four accent colours.
 
-* Erst **kopieren**, dann **vergleichen** (Struktur, Größen, Zeitstempel, optional
-  Prüfsummen über alle Dateien), dann das Original in `*.simplinky-alt` **umbenennen**,
-  dann den **Link setzen** und prüfen. **Erst danach** wird das Original gelöscht.
-* Verändert sich die Quelle während des Kopierens (z. B. weil der Browser läuft), wird
-  abgebrochen. Vorab warnt Simplinky, welche Programme die Ordner gerade benutzen.
-* Jeder Schritt steht im Journal (`~/.local/share/simplinky/registry.json`). Nach einem
-  Absturz oder Stromausfall löst Simplinky beim nächsten Start alles sicher auf.
-* Im Ziel liegt zusätzlich `Simplinky/.simplinky.json`, sodass die Zuordnung auch nach
-  einer Neuinstallation erhalten bleibt.
-* Gesperrt sind Systemordner, das Home selbst, `.ssh`/`.gnupg`, Einhängepunkte,
-  fremde Dateien, Ziele auf demselben Laufwerk und Dateisysteme ohne Symlink-Support
-  (FAT/exFAT/NTFS).
-* Eine Reserve (2 GB + 1 %) bleibt immer frei.
+## Safety first
 
-## Entwickeln
+* **Copy** first, then **compare** (structure, sizes, timestamps, and optionally checksums
+  over every file), then **rename** the original to `*.simplinky-alt`, then **create the link**
+  and verify it. **Only then** is the original deleted.
+* If the source changes while copying (e.g. because the browser is still running), the
+  operation is aborted. Before starting, Simplinky tells you which programs are using
+  the folders.
+* Every step is journaled (`~/.local/share/simplinky/registry.json`). After a crash or power
+  loss, Simplinky resolves everything safely on the next start.
+* Each destination also holds `Simplinky/.simplinky.json`, so the mapping survives a
+  reinstall of your system.
+* Blocked: system folders, your home folder itself, `.ssh`/`.gnupg`, mount points, files
+  owned by other users, destinations on the same physical drive and file systems without
+  proper symlink support (FAT/exFAT/NTFS).
+* A reserve (2 GB + 1 %) always stays free.
+
+## Where the way back is stored
+
+* `~/.local/share/simplinky/registry.json`: original path, new location, size and journal state
+* `<destination>/Simplinky/.simplinky.json`: a copy of that on the destination drive
+* The folder layout itself: `<destination>/Simplinky/home/user/.lmstudio` mirrors the original
+  path, and the symlink at the original location points there.
+
+## Development
 
 ```bash
-uv sync                    # eigene .venv mit PySide6
-./start.sh                 # starten (legt die .venv bei Bedarf selbst an)
-uv run pytest              # Tests
-./build.sh                 # Tests → PyInstaller-Einzeldatei → .deb in dist/
+./start.sh                 # run (creates the .venv on first start)
+uv run pytest              # tests
+./build.sh                 # tests → single-file PyInstaller binary → .deb in dist/
 ```
 
-## Installieren
+## Install
 
 ```bash
 sudo apt install ./dist/simplinky_0.1.0_amd64.deb
 ```
 
-## Lizenz
+## License
 
-[PolyForm Noncommercial 1.0.0](LICENSE): Die private und jede andere nicht-kommerzielle
-Nutzung ist frei. Für kommerzielle Nutzung bitte vorher anfragen.
+[PolyForm Noncommercial 1.0.0](LICENSE): free for personal and any other non-commercial
+use. For commercial use, please ask first.

@@ -1,11 +1,14 @@
 [Desktop Entry]
 Type=Application
 Name=Simplinky
-GenericName=Ordner-Verlinker
-Comment=Ordner aufs schnelle Laufwerk verschieben – sicher verlinkt, jederzeit zurückholbar
+GenericName=Folder Linker
+GenericName[de]=Ordner-Verlinker
+Comment=Move folders onto the fast drive – safely linked, restorable any time
+Comment[de]=Ordner aufs schnelle Laufwerk verschieben – sicher verlinkt, jederzeit zurückholbar
 Exec=simplinky
 Icon=simplinky
 Terminal=false
-Categories=System;Utility;FileTools;
-Keywords=nvme;symlink;link;verschieben;ssd;cache;
+Categories=Utility;FileTools;
+Keywords=nvme;symlink;link;move;ssd;cache;
+Keywords[de]=nvme;symlink;link;verschieben;ssd;cache;
 StartupWMClass=simplinky

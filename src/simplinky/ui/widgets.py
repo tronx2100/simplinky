@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QFrame, QHBoxLayout, QLabel, QSizePolicy, QVBoxLa
 
 from ..drives import Drive
 from ..fsutil import Cancelled, human, tree_size
+from ..i18n import _, decimal
 from .theme import Theme
 
 
@@ -136,15 +137,15 @@ class SpaceBar(QWidget):
 
 
 def space_text(total: int, free: int, delta: int, mode: str) -> str:
-    base = f"<b>{human(free)}</b> frei von {human(total)}"
+    base = _("<b>{free}</b> frei von {total}", free=human(free), total=human(total))
     if delta <= 0:
         return base
     if mode == "free":
-        return base + f" &nbsp;→&nbsp; danach <b>{human(free + delta)}</b> frei"
+        return base + _(" &nbsp;→&nbsp; danach <b>{n}</b> frei", n=human(free + delta))
     after = free - delta
     if after < 0:
-        return base + f" &nbsp;→&nbsp; <span style='color:#f87171'><b>{human(-after)} zu wenig</b></span>"
-    return base + f" &nbsp;→&nbsp; danach <b>{human(after)}</b> frei"
+        return base + _(" &nbsp;→&nbsp; <span style='color:#f87171'><b>{n} zu wenig</b></span>", n=human(-after))
+    return base + _(" &nbsp;→&nbsp; danach <b>{n}</b> frei", n=human(after))
 
 
 def badge(text: str, kind: str = "badge", tip: str = "") -> QLabel:
@@ -169,9 +170,9 @@ class DriveCard(QFrame):
         self.setCursor(Qt.PointingHandCursor)
         self.problem = None
         if not drive.supported:
-            self.problem = f"Dateisystem {drive.fstype or '?'} nicht geeignet"
+            self.problem = _("Dateisystem {fs} nicht geeignet", fs=drive.fstype or "?")
         elif same_as_source:
-            self.problem = "Gleiches Laufwerk wie die Quelle"
+            self.problem = _("Gleiches Laufwerk wie die Quelle")
         self.setProperty("disabled", "true" if self.problem else "false")
         self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
         self.setMinimumWidth(320)
@@ -186,11 +187,11 @@ class DriveCard(QFrame):
         top.addWidget(title)
         top.addStretch(1)
         if fastest and not self.problem:
-            top.addWidget(badge("⚡ SCHNELLSTES", "badgeFast"))
+            top.addWidget(badge(_("⚡ SCHNELLSTES"), "badgeFast"))
         if drive.throttled:
-            top.addWidget(badge("GEDROSSELT", "badgeWarn",
-                                "Diese NVMe läuft langsamer, als sie könnte – typisch für den "
-                                "Chipsatz-M.2-Slot auf B550-Boards."))
+            top.addWidget(badge(_("GEDROSSELT"), "badgeWarn",
+                                _("Diese NVMe läuft langsamer, als sie könnte – typisch für den "
+                                  "Chipsatz-M.2-Slot auf B550-Boards.")))
         lay.addLayout(top)
 
         row = QHBoxLayout()
@@ -202,8 +203,8 @@ class DriveCard(QFrame):
         row.addStretch(1)
         row.addWidget(badge(drive.link_text, "badge"))
         if drive.est_gbps:
-            row.addWidget(badge(f"≈ {drive.est_gbps:.1f} GB/s".replace(".", ","), "badge",
-                                "Theoretische Bandbreite der Anbindung"))
+            row.addWidget(badge(decimal(f"≈ {drive.est_gbps:.1f} GB/s"), "badge",
+                                _("Theoretische Bandbreite der Anbindung")))
         lay.addLayout(row)
 
         self.bar = SpaceBar(theme)

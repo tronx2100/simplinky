@@ -19,6 +19,7 @@ from .. import recommended
 from .. import state as S
 from ..drives import Drive, drive_for_path, list_drives
 from ..fsutil import disk_free, human
+from ..i18n import LANGUAGES, _, set_language
 from ..procs import processes_using
 from .dialogs import ConfirmDialog, RecommendDialog, about_text
 from .theme import ACCENTS, Theme, ThemeManager
@@ -105,7 +106,7 @@ class MainWindow(QMainWindow):
         self.navigate(self.source_path)
         self.refresh_managed()
         if notes:
-            self.show_banner("Unterbrochene Vorgänge wurden sicher aufgelöst:<br>• " + "<br>• ".join(notes))
+            self.show_banner(_("Unterbrochene Vorgänge wurden sicher aufgelöst:") + "<br>• " + "<br>• ".join(notes))
             for n in notes:
                 self.log(n)
         self._check_health()
@@ -135,21 +136,21 @@ class MainWindow(QMainWindow):
         words = QVBoxLayout()
         words.setSpacing(0)
         words.addWidget(label("simplinky", "wordmark"))
-        words.addWidget(label("Ordner aufs schnelle Laufwerk – sicher verlinkt, jederzeit zurückholbar.", "tagline"))
+        words.addWidget(label(_("Ordner aufs schnelle Laufwerk – sicher verlinkt, jederzeit zurückholbar."), "tagline"))
         head.addLayout(words)
         head.addStretch(1)
         self.theme_btn = QToolButton()
-        self.theme_btn.setText("◐  Darstellung")
+        self.theme_btn.setText(_("◐  Darstellung"))
         self.theme_btn.setPopupMode(QToolButton.InstantPopup)
         self.theme_btn.setMenu(self._theme_menu())
         head.addWidget(self.theme_btn)
-        log_btn = QPushButton("Protokoll")
+        log_btn = QPushButton(_("Protokoll"))
         log_btn.setObjectName("ghost")
         log_btn.clicked.connect(lambda: self.log_view.setVisible(not self.log_view.isVisible()))
         head.addWidget(log_btn)
-        info_btn = QPushButton("Info")
+        info_btn = QPushButton(_("Info"))
         info_btn.setObjectName("ghost")
-        info_btn.clicked.connect(lambda: QMessageBox.about(self, "Über Simplinky", about_text(__version__)))
+        info_btn.clicked.connect(lambda: QMessageBox.about(self, _("Über Simplinky"), about_text(__version__)))
         head.addWidget(info_btn)
         outer.addLayout(head)
 
@@ -186,15 +187,15 @@ class MainWindow(QMainWindow):
 
     def _theme_menu(self) -> QMenu:
         m = QMenu(self)
-        m.addSection("Modus")
+        m.addSection(_("Modus"))
         g = QActionGroup(m)
-        for key, text in (("auto", "Automatisch (System)"), ("light", "Hell"), ("dark", "Dunkel")):
+        for key, text in (("auto", _("Automatisch (System)")), ("light", _("Hell")), ("dark", _("Dunkel"))):
             a = QAction(text, m, checkable=True)
             a.setChecked(self.themes.mode == key)
-            a.triggered.connect(lambda _=False, k=key: self.set_theme(mode=k))
+            a.triggered.connect(lambda _checked=False, k=key: self.set_theme(mode=k))
             g.addAction(a)
             m.addAction(a)
-        m.addSection("Akzentfarbe")
+        m.addSection(_("Akzentfarbe"))
         g2 = QActionGroup(m)
         for key, acc in ACCENTS.items():
             pm = QPixmap(14, 14)
@@ -211,16 +212,25 @@ class MainWindow(QMainWindow):
             p.end()
             a = QAction(QIcon(pm), acc.name, m, checkable=True)
             a.setChecked(self.themes.accent == key)
-            a.triggered.connect(lambda _=False, k=key: self.set_theme(accent=k))
+            a.triggered.connect(lambda _checked=False, k=key: self.set_theme(accent=k))
             g2.addAction(a)
+            m.addAction(a)
+        m.addSection(_("Sprache"))
+        g3 = QActionGroup(m)
+        current = self.settings.value("ui/language", "auto")
+        for key, text in (("auto", _("Automatisch")), *LANGUAGES.items()):
+            a = QAction(text, m, checkable=True)
+            a.setChecked(current == key)
+            a.triggered.connect(lambda _checked=False, k=key: self.switch_language(k))
+            g3.addAction(a)
             m.addAction(a)
         return m
 
     def _build_source(self) -> QFrame:
         f, lay = card()
-        lay.addWidget(label("QUELLE", "eyebrow"))
+        lay.addWidget(label(_("QUELLE"), "eyebrow"))
         top = QHBoxLayout()
-        top.addWidget(label("Was soll umziehen?", "cardTitle"))
+        top.addWidget(label(_("Was soll umziehen?"), "cardTitle"))
         top.addStretch(1)
         self.src_drive_badge = badge("", "badge")
         top.addWidget(self.src_drive_badge)
@@ -233,14 +243,14 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         row.setSpacing(6)
         up = QPushButton("↑")
-        up.setToolTip("Eine Ebene höher")
+        up.setToolTip(_("Eine Ebene höher"))
         up.clicked.connect(lambda: self.navigate(os.path.dirname(self.source_path)))
         home = QPushButton("⌂")
-        home.setToolTip("Home-Ordner")
+        home.setToolTip(_("Home-Ordner"))
         home.clicked.connect(lambda: self.navigate(os.path.expanduser("~")))
         self.path_edit = QLineEdit()
         self.path_edit.returnPressed.connect(lambda: self.navigate(os.path.expanduser(self.path_edit.text())))
-        browse = QPushButton("Wählen…")
+        browse = QPushButton(_("Wählen…"))
         browse.clicked.connect(self._browse_source)
         for w in (up, home):
             w.setFixedWidth(40)
@@ -251,16 +261,16 @@ class MainWindow(QMainWindow):
         lay.addLayout(row)
 
         tools = QHBoxLayout()
-        rec = QPushButton("★  Empfohlen")
+        rec = QPushButton(_("★  Empfohlen"))
         rec.setObjectName("pill")
-        rec.setToolTip("Bekannte Performance-Bremsen finden: .cache, .lmstudio, Browser-Profile …")
+        rec.setToolTip(_("Bekannte Performance-Bremsen finden: .cache, .lmstudio, Browser-Profile …"))
         rec.clicked.connect(self.on_recommend)
         tools.addWidget(rec)
         self.filter_edit = QLineEdit()
-        self.filter_edit.setPlaceholderText("Filtern…")
+        self.filter_edit.setPlaceholderText(_("Filtern…"))
         self.filter_edit.textChanged.connect(self._apply_filter)
         tools.addWidget(self.filter_edit, 1)
-        self.hidden_cb = QCheckBox("Versteckte")
+        self.hidden_cb = QCheckBox(_("Versteckte"))
         self.hidden_cb.setChecked(True)
         self.hidden_cb.toggled.connect(lambda: self.navigate(self.source_path))
         tools.addWidget(self.hidden_cb)
@@ -268,7 +278,7 @@ class MainWindow(QMainWindow):
 
         self.tree = QTreeWidget()
         self.tree.setColumnCount(3)
-        self.tree.setHeaderLabels(["ORDNER", "GRÖSSE", "STATUS"])
+        self.tree.setHeaderLabels([_("ORDNER"), _("GRÖSSE"), _("STATUS")])
         self.tree.setRootIsDecorated(False)
         self.tree.setSortingEnabled(True)
         self.tree.sortByColumn(0, Qt.AscendingOrder)
@@ -288,7 +298,7 @@ class MainWindow(QMainWindow):
         self.sel_label = label("", rich=True)
         srow.addWidget(self.sel_label)
         srow.addStretch(1)
-        clear = QPushButton("Auswahl leeren")
+        clear = QPushButton(_("Auswahl leeren"))
         clear.setObjectName("ghost")
         clear.clicked.connect(self.clear_selection)
         srow.addWidget(clear)
@@ -303,20 +313,20 @@ class MainWindow(QMainWindow):
         col = QVBoxLayout()
         col.setSpacing(8)
         col.addStretch(2)
-        self.move_btn = QPushButton("Verschieben  →")
+        self.move_btn = QPushButton(_("Verschieben  →"))
         self.move_btn.setObjectName("primary")
         self.move_btn.setMinimumWidth(190)
         self.move_btn.clicked.connect(self.on_move)
         col.addWidget(self.move_btn)
-        hint = label("kopieren · prüfen · verlinken", "small")
+        hint = label(_("kopieren · prüfen · verlinken"), "small")
         hint.setAlignment(Qt.AlignCenter)
         col.addWidget(hint)
         col.addSpacing(26)
-        self.restore_btn = QPushButton("←  Zurückholen")
+        self.restore_btn = QPushButton(_("←  Zurückholen"))
         self.restore_btn.setObjectName("secondary")
         self.restore_btn.clicked.connect(self.on_restore)
         col.addWidget(self.restore_btn)
-        hint2 = label("zurückkopieren · prüfen · Link ersetzen", "small")
+        hint2 = label(_("zurückkopieren · prüfen · Link ersetzen"), "small")
         hint2.setAlignment(Qt.AlignCenter)
         hint2.setWordWrap(True)
         col.addWidget(hint2)
@@ -325,16 +335,16 @@ class MainWindow(QMainWindow):
 
     def _build_target(self) -> QFrame:
         f, lay = card()
-        lay.addWidget(label("ZIEL", "eyebrow"))
+        lay.addWidget(label(_("ZIEL"), "eyebrow"))
         top = QHBoxLayout()
-        top.addWidget(label("Wohin?", "cardTitle"))
+        top.addWidget(label(_("Wohin?"), "cardTitle"))
         top.addStretch(1)
         reload_btn = QPushButton("⟳")
-        reload_btn.setToolTip("Laufwerke neu einlesen")
+        reload_btn.setToolTip(_("Laufwerke neu einlesen"))
         reload_btn.setFixedWidth(40)
         reload_btn.clicked.connect(self.refresh_drives)
         top.addWidget(reload_btn)
-        other = QPushButton("Anderer Ordner…")
+        other = QPushButton(_("Anderer Ordner…"))
         other.clicked.connect(self._browse_target)
         top.addWidget(other)
         lay.addLayout(top)
@@ -363,7 +373,7 @@ class MainWindow(QMainWindow):
         lay.addLayout(mrow)
         self.managed = QTreeWidget()
         self.managed.setColumnCount(3)
-        self.managed.setHeaderLabels(["VERSCHOBEN", "GRÖSSE", "ZUSTAND"])
+        self.managed.setHeaderLabels([_("VERSCHOBEN"), _("GRÖSSE"), _("ZUSTAND")])
         self.managed.setRootIsDecorated(False)
         mh = self.managed.header()
         mh.setSectionResizeMode(0, QHeaderView.Stretch)
@@ -381,8 +391,8 @@ class MainWindow(QMainWindow):
         lay.setSpacing(14)
         txt = QVBoxLayout()
         txt.setSpacing(2)
-        self.phase_label = label("Bereit.", rich=True)
-        self.stats_label = label("Wähle links Ordner und rechts ein Ziel.", "small")
+        self.phase_label = label(_("Bereit."), rich=True)
+        self.stats_label = label(_("Wähle links Ordner und rechts ein Ziel."), "small")
         txt.addWidget(self.phase_label)
         txt.addWidget(self.stats_label)
         lay.addLayout(txt, 2)
@@ -391,7 +401,7 @@ class MainWindow(QMainWindow):
         self.progress.setValue(0)
         self.progress.setFixedHeight(12)
         lay.addWidget(self.progress, 3)
-        self.cancel_btn = QPushButton("Abbrechen")
+        self.cancel_btn = QPushButton(_("Abbrechen"))
         self.cancel_btn.setObjectName("danger")
         self.cancel_btn.clicked.connect(self.on_cancel)
         self.cancel_btn.hide()
@@ -417,9 +427,29 @@ class MainWindow(QMainWindow):
         self.refresh_managed()
         self.navigate(self.source_path, keep_scroll=True)
 
+    def switch_language(self, lang: str) -> None:
+        if self.thread is not None:
+            return
+        self.settings.setValue("ui/language", lang)
+        set_language(lang)
+        geo = self.saveGeometry()
+        new = MainWindow(self.themes, self.registry, [])
+        new.restoreGeometry(geo)
+        new.sizes.cache.update(self.sizes.cache)
+        new.selected = dict(self.selected)
+        for path in new.selected:
+            new.sizes.get(path)
+        new.refresh_selection()
+        new.navigate(self.source_path)
+        new.show()
+        QApplication.instance()._simplinky_window = new
+        self.sizes.shutdown()
+        self.deleteLater()
+        self.hide()
+
     # ================================================================== Quelle
     def _browse_source(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "Quellordner wählen", self.source_path,
+        d = QFileDialog.getExistingDirectory(self, _("Quellordner wählen"), self.source_path,
                                              QFileDialog.ShowDirsOnly | QFileDialog.DontResolveSymlinks)
         if d:
             self.navigate(d)
@@ -440,7 +470,7 @@ class MainWindow(QMainWindow):
             entries = sorted(os.scandir(path), key=lambda e: e.name.lower())
         except OSError as e:
             entries = []
-            self.log(f"Kann {path} nicht lesen: {e}")
+            self.log(_("Kann {p} nicht lesen: {err}", p=path, err=e))
         t = self.theme
         for e in entries:
             try:
@@ -458,7 +488,7 @@ class MainWindow(QMainWindow):
             if kind == "linked":
                 it.setText(2, status)
                 it.setForeground(2, QColor_(t.a))
-                it.setToolTip(0, f"Verlinkt nach {self.registry.by_source(p).stored}")
+                it.setToolTip(0, _("Verlinkt nach {p}", p=self.registry.by_source(p).stored))
             elif kind == "bad":
                 it.setText(2, "⚠ " + status)
                 it.setForeground(2, QColor_(t.danger))
@@ -466,7 +496,7 @@ class MainWindow(QMainWindow):
                 it.setText(2, reason)
                 it.setForeground(2, QColor_(t.muted))
                 it.setForeground(0, QColor_(t.muted))
-                it.setToolTip(0, f"Nicht verschiebbar: {reason}")
+                it.setToolTip(0, _("Nicht verschiebbar: {reason}", reason=reason))
             flags = Qt.ItemIsEnabled | Qt.ItemIsSelectable
             if not reason and kind != "linked":
                 flags |= Qt.ItemIsUserCheckable
@@ -511,10 +541,10 @@ class MainWindow(QMainWindow):
             return
         p = it.data(0, PATH_ROLE)
         m = QMenu(self)
-        m.addAction("Öffnen", lambda: self.navigate(p))
+        m.addAction(_("Öffnen"), lambda: self.navigate(p))
         e = self.registry.by_source(p)
         if e:
-            m.addAction("Zurückholen…", lambda: self.on_restore([e]))
+            m.addAction(_("Zurückholen…"), lambda: self.on_restore([e]))
         m.exec(QCursor.pos())
 
     # ================================================================== Auswahl
@@ -527,14 +557,14 @@ class MainWindow(QMainWindow):
                 skipped.append(f"{p}: {reason}")
                 continue
             if any(p.startswith(s + "/") for s in self.selected):
-                skipped.append(f"{p}: steckt bereits in einem ausgewählten Ordner")
+                skipped.append(f"{p}: " + _("steckt bereits in einem ausgewählten Ordner"))
                 continue
             for s in [s for s in self.selected if s.startswith(p + "/")]:
                 del self.selected[s]
             self.selected[p] = None
             self.sizes.get(p)
         if skipped:
-            QMessageBox.information(self, "Nicht übernommen", "\n".join(skipped))
+            QMessageBox.information(self, _("Nicht übernommen"), "\n".join(skipped))
         self._sync_tree_checks()
         self.refresh_selection()
 
@@ -580,8 +610,8 @@ class MainWindow(QMainWindow):
             rl.addWidget(label(human(self.sizes.cache.get(p)) if p in self.sizes.cache else "…", "muted"))
             x = QPushButton("✕")
             x.setObjectName("ghost")
-            x.setToolTip("Aus der Auswahl entfernen")
-            x.clicked.connect(lambda _=False, pp=p: self.remove_selection(pp))
+            x.setToolTip(_("Aus der Auswahl entfernen"))
+            x.clicked.connect(lambda _checked=False, pp=p: self.remove_selection(pp))
             rl.addWidget(x)
             item.setSizeHint(w.sizeHint())
             self.sel_list.addItem(item)
@@ -589,9 +619,10 @@ class MainWindow(QMainWindow):
         total, complete = self.selected_total()
         n = len(self.selected)
         if n:
-            self.sel_label.setText(f"<b>Auswahl</b> &nbsp;{n} Ordner · {human(total)}{'' if complete else ' …'}")
+            self.sel_label.setText(_("<b>Auswahl</b> &nbsp;{n} Ordner · {size}", n=n,
+                                     size=human(total) if total or complete else "…") + ("" if complete or not total else " …"))
         else:
-            self.sel_label.setText("<b>Auswahl</b> &nbsp;<span style='opacity:.6'>Häkchen setzen oder ★ Empfohlen</span>")
+            self.sel_label.setText(_("<b>Auswahl</b> &nbsp;<span style='opacity:.6'>Häkchen setzen oder ★ Empfohlen</span>"))
         self._update_plan()
 
     def _on_size(self, path: str, size) -> None:
@@ -612,7 +643,7 @@ class MainWindow(QMainWindow):
 
     # ================================================================== Ziel
     def _browse_target(self) -> None:
-        d = QFileDialog.getExistingDirectory(self, "Zielordner wählen", self.custom_target or "/media")
+        d = QFileDialog.getExistingDirectory(self, _("Zielordner wählen"), self.custom_target or "/media")
         if d:
             self.custom_target = d
             self.settings.setValue("target/custom", d)
@@ -667,13 +698,13 @@ class MainWindow(QMainWindow):
         if d:
             self.src_drive_badge.setText(f"{d.title} · {d.link_text}")
             self.src_drive_badge.setObjectName("badgeWarn" if d.throttled else "badge")
-            self.src_drive_badge.setToolTip("Gedrosselt angebunden" if d.throttled else "")
+            self.src_drive_badge.setToolTip(_("Gedrosselt angebunden") if d.throttled else "")
             self.src_drive_badge.style().unpolish(self.src_drive_badge)
             self.src_drive_badge.style().polish(self.src_drive_badge)
         self._update_plan()
 
     def _update_plan(self) -> None:
-        total, _ = self.selected_total()
+        total = self.selected_total()[0]
         try:
             free, size = disk_free(self.source_path)
         except OSError:
@@ -685,9 +716,9 @@ class MainWindow(QMainWindow):
         for c in self.cards:
             c.set_delta(total if c is self.target else 0)
         if self.target:
-            self.target_label.setText(f"Ordner werden abgelegt in &nbsp;<b>{os.path.join(self.target.target_root, 'Simplinky')}</b>")
+            self.target_label.setText(_("Ordner werden abgelegt in &nbsp;<b>{p}</b>", p=os.path.join(self.target.target_root, "Simplinky")))
         else:
-            self.target_label.setText("Bitte ein Ziel-Laufwerk auswählen.")
+            self.target_label.setText(_("Bitte ein Ziel-Laufwerk auswählen."))
         self._update_buttons()
 
     # ================================================================== Verwaltete Ordner
@@ -701,7 +732,7 @@ class MainWindow(QMainWindow):
         for e in sorted(self.registry.entries, key=lambda e: e.source):
             shown = "~" + e.source[len(home):] if e.source.startswith(home + "/") else e.source
             health = O.entry_health(e)
-            it = QTreeWidgetItem([shown, human(e.size), "✓ verlinkt" if not health else "⚠ " + health])
+            it = QTreeWidgetItem([shown, human(e.size), _("✓ verlinkt") if not health else "⚠ " + health])
             it.setData(0, PATH_ROLE, e.id)
             it.setToolTip(0, f"{e.source}\n→ {e.stored}")
             it.setTextAlignment(1, Qt.AlignRight | Qt.AlignVCenter)
@@ -712,8 +743,8 @@ class MainWindow(QMainWindow):
         self.managed.blockSignals(False)
         n = len(self.registry.entries)
         total = sum(e.size for e in self.registry.entries)
-        self.managed_label.setText(f"<b>Verschoben</b> &nbsp;{n} Ordner · {human(total)}" if n else
-                                   "<b>Verschoben</b> &nbsp;<span style='opacity:.6'>noch nichts – bereit, wenn du es bist</span>")
+        self.managed_label.setText(_("<b>Verschoben</b> &nbsp;{n} Ordner · {size}", n=n, size=human(total)) if n else
+                                   _("<b>Verschoben</b> &nbsp;<span style='opacity:.6'>noch nichts – bereit, wenn du es bist</span>"))
         self._update_buttons()
 
     def _checked_entries(self) -> list[S.Entry]:
@@ -725,7 +756,7 @@ class MainWindow(QMainWindow):
         bad = [(e, O.entry_health(e)) for e in self.registry.entries]
         bad = [(e, h) for e, h in bad if h]
         if bad:
-            self.show_banner("<b>Achtung:</b> " + "<br>".join(f"{e.source}: {h}" for e, h in bad))
+            self.show_banner(_("<b>Achtung:</b> ") + "<br>".join(f"{e.source}: {h}" for e, h in bad))
 
     # ================================================================== Aktionen
     def _update_buttons(self) -> None:
@@ -742,22 +773,22 @@ class MainWindow(QMainWindow):
             return
         total, complete = self.selected_total()
         if not complete:
-            QMessageBox.information(self, "Einen Moment", "Die Ordnergrößen werden noch berechnet …")
+            QMessageBox.information(self, _("Einen Moment"), _("Die Ordnergrößen werden noch berechnet …"))
             return
         target = self.target.target_root
         try:
-            free, _ = disk_free(target)
+            free = disk_free(target)[0]
         except OSError as e:
-            QMessageBox.critical(self, "Ziel nicht erreichbar", str(e))
+            QMessageBox.critical(self, _("Ziel nicht erreichbar"), str(e))
             return
         reason = O.check_target(target)
         if reason:
-            QMessageBox.critical(self, "Ziel ungeeignet", reason)
+            QMessageBox.critical(self, _("Ziel ungeeignet"), reason)
             return
         need = total + O.reserve_for(total, O.Options())
         if need > free:
-            QMessageBox.critical(self, "Zu wenig Platz",
-                                 f"Benötigt {human(need)} (inkl. Sicherheitsreserve), frei sind {human(free)}.")
+            QMessageBox.critical(self, _("Zu wenig Platz"),
+                                 _("Benötigt {need} (inkl. Sicherheitsreserve), frei sind {free}.", need=human(need), free=human(free)))
             return
         paths = list(self.selected)
         QApplication.setOverrideCursor(Qt.WaitCursor)
@@ -768,13 +799,14 @@ class MainWindow(QMainWindow):
         home = os.path.expanduser("~")
         rows = [(f"<b>{'~' + p[len(home):] if p.startswith(home + '/') else p}</b>",
                  human(self.sizes.cache.get(p))) for p in paths]
-        facts = [f"Ziel: <b>{os.path.join(target, 'Simplinky')}</b> &nbsp;({self.target.drive.title}, {self.target.drive.link_text})",
-                 f"Gesamt <b>{human(total)}</b> · danach im Ziel noch <b>{human(free - total)}</b> frei",
-                 "Original wird erst gelöscht, wenn Kopie geprüft und Link gesetzt ist"]
+        facts = [_("Ziel: <b>{p}</b> &nbsp;({drive}, {link})", p=os.path.join(target, "Simplinky"),
+                   drive=self.target.drive.title, link=self.target.drive.link_text),
+                 _("Gesamt <b>{total}</b> · danach im Ziel noch <b>{free}</b> frei", total=human(total), free=human(free - total)),
+                 _("Original wird erst gelöscht, wenn Kopie geprüft und Link gesetzt ist")]
         warnings = [f"<b>{os.path.basename(p)}</b> wird gerade benutzt von: {', '.join(sorted(u))} – "
                     f"bitte vorher schließen" for p, u in users.items()]
-        dlg = ConfirmDialog("VERSCHIEBEN", f"{len(paths)} Ordner verschieben?", rows, facts, warnings,
-                            "Jetzt verschieben", self.deep, self)
+        dlg = ConfirmDialog(_("VERSCHIEBEN"), _("{n} Ordner verschieben?", n=len(paths)), rows, facts, warnings,
+                            _("Jetzt verschieben"), self.deep, self)
         if not dlg.exec():
             return
         self._set_deep(dlg.deep.isChecked())
@@ -787,7 +819,7 @@ class MainWindow(QMainWindow):
         bad = [(e, O.entry_health(e)) for e in entries]
         bad = [f"{e.source}: {h}" for e, h in bad if h]
         if bad:
-            QMessageBox.critical(self, "Zurückholen nicht möglich", "\n".join(bad))
+            QMessageBox.critical(self, _("Zurückholen nicht möglich"), "\n".join(bad))
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
@@ -801,18 +833,19 @@ class MainWindow(QMainWindow):
             dev = _dev(os.path.dirname(e.source))
             by_parent[dev] = by_parent.get(dev, 0) + e.size
         for e in entries:
-            free, _ = disk_free(os.path.dirname(e.source))
+            free = disk_free(os.path.dirname(e.source))[0]
             need = by_parent[_dev(os.path.dirname(e.source))]
             if need + O.reserve_for(need, O.Options()) > free:
-                QMessageBox.critical(self, "Zu wenig Platz",
-                                     f"Am Ursprung von {e.source} sind nur {human(free)} frei, benötigt {human(need)}.")
+                QMessageBox.critical(self, _("Zu wenig Platz"),
+                                     _("Am Ursprung von {p} sind nur {free} frei, benötigt {need}.",
+                                       p=e.source, free=human(free), need=human(need)))
                 return
-        facts.append("Daten werden zurückkopiert und geprüft, erst dann wird der Link ersetzt")
-        facts.append("Die Kopie im Ziel wird erst danach entfernt")
+        facts.append(_("Daten werden zurückkopiert und geprüft, erst dann wird der Link ersetzt"))
+        facts.append(_("Die Kopie im Ziel wird erst danach entfernt"))
         warnings = [f"<b>{os.path.basename(p)}</b> wird gerade benutzt von: {', '.join(sorted(u))} – "
                     f"bitte vorher schließen" for p, u in users.items()]
-        dlg = ConfirmDialog("ZURÜCKHOLEN", f"{len(entries)} Ordner zurückholen?", rows, facts, warnings,
-                            "Jetzt zurückholen", self.deep, self)
+        dlg = ConfirmDialog(_("ZURÜCKHOLEN"), _("{n} Ordner zurückholen?", n=len(entries)), rows, facts, warnings,
+                            _("Jetzt zurückholen"), self.deep, self)
         if not dlg.exec():
             return
         self._set_deep(dlg.deep.isChecked())
@@ -844,10 +877,10 @@ class MainWindow(QMainWindow):
         if self.worker:
             self.worker.cancel()
             self.cancel_btn.setEnabled(False)
-            self.phase_label.setText("<b>Breche ab …</b> (sicherer Zustand wird hergestellt)")
+            self.phase_label.setText(_("<b>Breche ab …</b> (sicherer Zustand wird hergestellt)"))
 
     def _on_task(self, i: int, n: int, text: str) -> None:
-        self.task_info = f"Ordner {i + 1} von {n}"
+        self.task_info = _("Ordner {i} von {n}", i=i + 1, n=n)
         self.log(text)
 
     def _on_phase(self, text: str, total) -> None:
@@ -861,7 +894,7 @@ class MainWindow(QMainWindow):
         else:
             self.progress.setRange(0, 0)
         # Abbrechen nur in Kopier-/Prüfphasen sinnvoll
-        self.cancel_btn.setEnabled(not text.startswith(("Setze", "Entferne", "Ersetze")) and
+        self.cancel_btn.setEnabled(text not in (_("Setze Link"), _("Entferne Original"), _("Ersetze Link durch Ordner"), _("Entferne Daten im Ziel")) and
                                    not self.worker.cancel_event.is_set())
 
     def _on_progress(self, done) -> None:
@@ -872,8 +905,9 @@ class MainWindow(QMainWindow):
         dt = max(0.001, time.monotonic() - self.phase_t0)
         speed = done / dt
         eta = (self.phase_total - done) / speed if speed > 0 else 0
-        self.stats_label.setText(f"{getattr(self, 'task_info', '')} · {human(done)} von {human(self.phase_total)}"
-                                 f" · {human(speed)}/s · noch {_dur(eta)}")
+        self.stats_label.setText(_("{task} · {done} von {total} · {speed}/s · noch {eta}",
+                                   task=getattr(self, "task_info", ""), done=human(done),
+                                   total=human(self.phase_total), speed=human(speed), eta=_dur(eta)))
 
     def _on_finished(self, ok: int, errors: list, cancelled: bool) -> None:
         self.thread.quit()
@@ -891,16 +925,16 @@ class MainWindow(QMainWindow):
             self.selected.pop(p, None)
         self.sizes.invalidate()
         if cancelled:
-            self.phase_label.setText("<b>Abgebrochen.</b>")
-            self.stats_label.setText("Alle Ordner sind in einem sicheren Zustand.")
+            self.phase_label.setText(_("<b>Abgebrochen.</b>"))
+            self.stats_label.setText(_("Alle Ordner sind in einem sicheren Zustand."))
         elif errors:
-            self.phase_label.setText(f"<b>{ok} erfolgreich, {len(errors)} fehlgeschlagen.</b>")
-            self.stats_label.setText("Details im Protokoll.")
-            QMessageBox.warning(self, "Nicht alles hat geklappt",
-                                "\n\n".join(errors) + "\n\nBetroffene Ordner sind unverändert geblieben.")
+            self.phase_label.setText(_("<b>{ok} erfolgreich, {failed} fehlgeschlagen.</b>", ok=ok, failed=len(errors)))
+            self.stats_label.setText(_("Details im Protokoll."))
+            QMessageBox.warning(self, _("Nicht alles hat geklappt"),
+                                "\n\n".join(errors) + "\n\n" + _("Betroffene Ordner sind unverändert geblieben."))
         else:
-            self.phase_label.setText(f"<b>✓ Fertig – {ok} Ordner erledigt.</b>")
-            self.stats_label.setText("Alles geprüft und verlinkt.")
+            self.phase_label.setText(_("<b>✓ Fertig – {n} Ordner erledigt.</b>", n=ok))
+            self.stats_label.setText(_("Alles geprüft und verlinkt."))
         self.refresh_drives()
         self.navigate(self.source_path, keep_scroll=True)
         self.refresh_selection()
@@ -926,8 +960,8 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e) -> None:
         if self.thread is not None:
-            QMessageBox.information(self, "Vorgang läuft",
-                                    "Bitte warten, bis der Vorgang fertig ist – oder zuerst „Abbrechen“ drücken.")
+            QMessageBox.information(self, _("Vorgang läuft"),
+                                    _("Bitte warten, bis der Vorgang fertig ist – oder zuerst „Abbrechen“ drücken."))
             e.ignore()
             return
         self.sizes.shutdown()
