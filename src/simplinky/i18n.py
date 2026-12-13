@@ -101,7 +101,7 @@ EN: dict[str, str] = {
     "Die Daten wurden während des Kopierens verändert. Bitte das zugehörige Programm schließen und erneut versuchen.":
         "The data changed while copying. Please close the application using it and try again.",
     "Prüfe Kopie": "Verifying copy",
-    "Prüfe Kopie (Prüfsummen)": "Verifying copy (checksums)",
+    "Prüfe Kopie (Byte für Byte)": "Verifying copy (byte by byte)",
     "Kopie weicht ab:\n  {details}": "Copy differs:\n  {details}",
     "Abbruch – räume Teilkopie auf, die Quelle bleibt unverändert.":
         "Aborting – cleaning up partial copy, the source stays untouched.",
@@ -191,8 +191,8 @@ EN: dict[str, str] = {
     "Keine bekannten Ordner gefunden – oder sie sind bereits verlinkt. 🎉":
         "No known folders found – or they are already linked. 🎉",
     "Auswahl übernehmen": "Add to selection",
-    "Gründlich prüfen – Prüfsummen über alle Dateien (sicherer, etwas langsamer)":
-        "Thorough verification – checksums over all files (safer, a bit slower)",
+    "Gründlich prüfen – jede Datei Byte für Byte vergleichen (sicherer, etwas langsamer)":
+        "Thorough verification – compare every file byte by byte (safer, a bit slower)",
     "ABOUT_HTML":
         "<h2>Simplinky {version}</h2>"
         "<p>Moves folders to a faster drive and leaves a link at the original location – "

@@ -26,8 +26,8 @@ used or freed. The language follows your system (English/German) and can be chan
 
 ## Safety first
 
-* **Copy** first, then **compare** (structure, sizes, timestamps, and optionally checksums
-  over every file), then **rename** the original to `*.simplinky-alt`, then **create the link**
+* **Copy** first, then **compare** (structure, sizes, timestamps, and optionally a byte-by-byte
+  comparison of every file), then **rename** the original to `*.simplinky-alt`, then **create the link**
   and verify it. **Only then** is the original deleted.
 * **Program helper:** before copying, Simplinky checks which programs are using the folders
   and tells *writers* (e.g. a browser with open databases) apart from harmless *readers*

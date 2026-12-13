@@ -153,7 +153,7 @@ class ConfirmDialog(QDialog):
             lb.setObjectName("badgeWarn")
             lay.addWidget(lb)
 
-        self.deep = QCheckBox(_("Gründlich prüfen – Prüfsummen über alle Dateien (sicherer, etwas langsamer)"))
+        self.deep = QCheckBox(_("Gründlich prüfen – jede Datei Byte für Byte vergleichen (sicherer, etwas langsamer)"))
         self.deep.setChecked(deep)
         lay.addSpacing(6)
         lay.addWidget(self.deep)

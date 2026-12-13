@@ -1,4 +1,3 @@
-import hashlib
 import os
 import shutil
 import threading
@@ -38,13 +37,35 @@ def _keep_mtime(path, st):
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
-def test_hash_matches_hashlib(tmp_path):
-    p = tmp_path / "f"
+def test_same_content_detects_equal_and_different(tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
     data = os.urandom(BIG)
-    p.write_bytes(data)
+    a.write_bytes(data)
+    b.write_bytes(data)
     seen = []
-    assert fsutil._hash_file(str(p), seen.append, lambda: False) == hashlib.blake2b(data, digest_size=32).digest()
+    assert fsutil._same_content(str(a), str(b), seen.append, lambda: False)
     assert sum(seen) == BIG
+    b.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+    assert not fsutil._same_content(str(a), str(b), lambda n: None, lambda: False)
+    b.write_bytes(data[:-1])                       # andere Länge
+    assert not fsutil._same_content(str(a), str(b), lambda n: None, lambda: False)
+
+
+def test_short_reads_do_not_cause_false_alarm(tmp_path, monkeypatch):
+    """read() darf weniger liefern – gleiche Dateien müssen trotzdem gleich sein."""
+    a, b = tmp_path / "a", tmp_path / "b"
+    data = os.urandom(BIG)
+    a.write_bytes(data)
+    b.write_bytes(data)
+    real_read = os.read
+    calls = {"n": 0}
+
+    def choppy_read(fd, n):
+        calls["n"] += 1
+        return real_read(fd, max(1, n // 3) if calls["n"] % 2 else n)   # mal kurz, mal voll
+
+    monkeypatch.setattr(fsutil.os, "read", choppy_read)
+    assert fsutil._same_content(str(a), str(b), lambda n: None, lambda: False)
 
 
 def test_identical_trees_pass(pair):
@@ -60,7 +81,7 @@ def test_single_flipped_byte_is_found(pair, rel, offset):
     target = dst / rel
     before = os.stat(target)
     _flip(target, offset)
-    _keep_mtime(target, before)       # Größe und Zeit gleich: nur Prüfsumme kann es finden
+    _keep_mtime(target, before)       # Größe und Zeit gleich: nur der Byte-Vergleich findet es
     assert verify_tree(src, dst, False) == []
     assert verify_tree(src, dst, True) == [f"Inhalt unterschiedlich: {rel}"]
 

@@ -3,7 +3,7 @@
 Ablauf "Verschieben" (die Quelle bleibt bis zum Schluss unangetastet):
   1. Prüfungen (Pfad, Dateisystem, Platz, Rechte)
   2. Kopie nach  <Ziel>/Simplinky/<pfad>.simplinky-partial
-  3. Prüfung Kopie == Quelle (Struktur, Größen, Zeiten, optional Prüfsummen)
+  3. Prüfung Kopie == Quelle (Struktur, Größen, Zeiten, optional Byte für Byte)
      und Quelle hat sich während des Kopierens nicht verändert
   4. partial -> endgültiger Name
   5. Quelle -> <quelle>.simplinky-alt  (Umbenennen, gleiches Dateisystem)
@@ -195,7 +195,7 @@ def move_folder(source: str, target_root: str, registry: S.Registry,
         if snapshot(src, rep.cancelled) != before:
             raise SimplinkyError(_("Die Quelle wurde während des Kopierens verändert. "
                                    "Bitte das zugehörige Programm schließen und erneut versuchen."))
-        rep.phase(_("Prüfe Kopie (Prüfsummen)") if opts.deep_verify else _("Prüfe Kopie"),
+        rep.phase(_("Prüfe Kopie (Byte für Byte)") if opts.deep_verify else _("Prüfe Kopie"),
                   info.apparent if opts.deep_verify else 0)
         problems = verify_tree(src, staging, opts.deep_verify, rep.advance, rep.cancelled, src_snap=before)
         if problems:
@@ -297,7 +297,7 @@ def restore_entry(entry: S.Entry, registry: S.Registry,
         if snapshot(dest, rep.cancelled) != before:
             raise SimplinkyError(_("Die Daten wurden während des Kopierens verändert. "
                                    "Bitte das zugehörige Programm schließen und erneut versuchen."))
-        rep.phase(_("Prüfe Kopie (Prüfsummen)") if opts.deep_verify else _("Prüfe Kopie"),
+        rep.phase(_("Prüfe Kopie (Byte für Byte)") if opts.deep_verify else _("Prüfe Kopie"),
                   info.apparent if opts.deep_verify else 0)
         problems = verify_tree(dest, staging, opts.deep_verify, rep.advance, rep.cancelled, src_snap=before)
         if problems:

@@ -6,13 +6,11 @@ Alles hier folgt niemals Symlinks und überschreitet keine Dateisystemgrenzen.
 from __future__ import annotations
 
 import errno
-import hashlib
 import os
 import queue
 import shutil
 import stat
 import threading
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
@@ -234,67 +232,109 @@ def snapshot(root: str | os.PathLike, cancel: CancelFn = _never,
     return snap
 
 
-PIPELINE_MIN = 8 * 1024 * 1024   # ab dieser Größe: Lesen und Rechnen überlappen
+PIPELINE_MIN = 8 * 1024 * 1024   # ab dieser Größe: beide Seiten in eigenen Lese-Threads
 
 
-def _hash_file(path: str, progress: ProgressFn, cancel: CancelFn) -> bytes:
-    """BLAKE2b einer Datei. Große Dateien: ein Hilfsthread liest schon den nächsten
-    Block, während der aktuelle gerechnet wird (Lesen und hashlib geben das GIL frei)."""
-    h = hashlib.blake2b(digest_size=32)
+def _open_seq(path: str) -> int:
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     try:
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_SEQUENTIAL)   # größeres Vorauslesen
+    except (AttributeError, OSError):
+        pass
+    return fd
+
+
+def _read_full(fd: int, n: int) -> bytes:
+    """Liest genau n Bytes – weniger nur am Dateiende.
+
+    read() darf laut POSIX kürzer liefern; ohne Auffüllen könnten die Blockgrenzen
+    von Quelle und Kopie auseinanderlaufen und gleiche Dateien als verschieden gelten."""
+    first = os.read(fd, n)
+    if len(first) == n or not first:
+        return first
+    parts = [first]
+    got = len(first)
+    while got < n:
+        b = os.read(fd, n - got)
+        if not b:
+            break
+        parts.append(b)
+        got += len(b)
+    return b"".join(parts)
+
+
+class _Reader:
+    """Liest eine Datei in einem Hilfsthread voraus (os.read gibt das GIL frei)."""
+
+    def __init__(self, fd: int):
+        self.fd = fd
+        self.q: queue.Queue = queue.Queue(maxsize=2)
+        self.stop = threading.Event()
+        self.t = threading.Thread(target=self._run, name="simplinky-read", daemon=True)
+        self.t.start()
+
+    def _run(self) -> None:
         try:
-            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_SEQUENTIAL)   # größeres Vorauslesen
-        except (AttributeError, OSError):
-            pass
-        if os.fstat(fd).st_size < PIPELINE_MIN:
-            while True:
-                if cancel():
-                    raise Cancelled()
-                buf = os.read(fd, CHUNK)
+            while not self.stop.is_set():
+                buf = _read_full(self.fd, CHUNK)
+                self.q.put(buf)
                 if not buf:
-                    break
-                h.update(buf)
-                progress(len(buf))
-            return h.digest()
+                    return
+        except BaseException as e:  # noqa: BLE001 – an den Vergleich weiterreichen
+            self.q.put(e)
 
-        q: queue.Queue = queue.Queue(maxsize=2)
-        stop = threading.Event()
+    def get(self) -> bytes:
+        item = self.q.get()
+        if isinstance(item, BaseException):
+            raise item
+        return item
 
-        def reader() -> None:
+    def close(self) -> None:
+        self.stop.set()
+        while self.t.is_alive():         # Leser ggf. aus q.put() befreien
             try:
-                while not stop.is_set():
-                    buf = os.read(fd, CHUNK)
-                    q.put(buf)
-                    if not buf:
-                        return
-            except BaseException as e:  # noqa: BLE001 – an den Rechen-Thread weiterreichen
-                q.put(e)
+                self.q.get_nowait()
+            except queue.Empty:
+                pass
+            self.t.join(0.05)
 
-        t = threading.Thread(target=reader, name="simplinky-read", daemon=True)
-        t.start()
+
+def _same_content(pa: str, pb: str, progress: ProgressFn, cancel: CancelFn) -> bool:
+    """Vergleicht zwei Dateien Byte für Byte. Bricht bei der ersten Abweichung ab."""
+    fa = _open_seq(pa)
+    try:
+        fb = _open_seq(pb)
         try:
-            while True:
-                if cancel():
-                    raise Cancelled()
-                item = q.get()
-                if isinstance(item, BaseException):
-                    raise item
-                if not item:
-                    break
-                h.update(item)
-                progress(len(item))
+            if os.fstat(fa).st_size != os.fstat(fb).st_size:
+                return False
+            if os.fstat(fa).st_size < PIPELINE_MIN:
+                while True:
+                    if cancel():
+                        raise Cancelled()
+                    a, b = _read_full(fa, CHUNK), _read_full(fb, CHUNK)
+                    if a != b:
+                        return False
+                    if not a:
+                        return True
+                    progress(len(a))
+            ra, rb = _Reader(fa), _Reader(fb)
+            try:
+                while True:
+                    if cancel():
+                        raise Cancelled()
+                    a, b = ra.get(), rb.get()
+                    if a != b:           # memcmp – läuft mit Speichertempo
+                        return False
+                    if not a:
+                        return True
+                    progress(len(a))
+            finally:
+                ra.close()
+                rb.close()
         finally:
-            stop.set()
-            while t.is_alive():          # Leser ggf. aus q.put() befreien
-                try:
-                    q.get_nowait()
-                except queue.Empty:
-                    pass
-                t.join(0.05)
-        return h.digest()
+            os.close(fb)
     finally:
-        os.close(fd)
+        os.close(fa)
 
 
 def verify_tree(src: str | os.PathLike, dst: str | os.PathLike, deep: bool,
@@ -328,35 +368,17 @@ def verify_tree(src: str | os.PathLike, dst: str | os.PathLike, deep: bool,
             return problems
     if problems or not deep:
         return problems
-    # Quelle und Kopie gleichzeitig prüfen: die Zeit richtet sich nach dem
-    # langsameren Laufwerk statt nach der Summe beider.
-    abort = threading.Event()
-
-    def stop() -> bool:
-        return abort.is_set() or cancel()
-
-    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="simplinky-verify") as pool:
-        for rel, e in a.items():
-            if e[0] != "f":
-                continue
-            if cancel():
-                raise Cancelled()
-            pa, pb = os.path.join(src, rel), os.path.join(dst, rel)
-            if e[1] < PIPELINE_MIN:      # kleine Dateien: Thread-Aufwand lohnt nicht
-                ha = _hash_file(pa, progress, cancel)
-                hb = _hash_file(pb, _noop, cancel)
-            else:
-                fa = pool.submit(_hash_file, pa, progress, stop)
-                fb = pool.submit(_hash_file, pb, _noop, stop)
-                try:
-                    ha, hb = fa.result(), fb.result()
-                except BaseException:
-                    abort.set()          # die andere Seite nicht unnötig zu Ende lesen
-                    raise
-            if ha != hb:
-                problems.append(_("Inhalt unterschiedlich: {p}", p=rel))
-                if len(problems) > 50:
-                    break
+    # Quelle und Kopie werden gleichzeitig gelesen und direkt verglichen –
+    # so schnell wie das langsamere Laufwerk, ohne Rechenaufwand für Prüfsummen.
+    for rel, e in a.items():
+        if e[0] != "f":
+            continue
+        if cancel():
+            raise Cancelled()
+        if not _same_content(os.path.join(src, rel), os.path.join(dst, rel), progress, cancel):
+            problems.append(_("Inhalt unterschiedlich: {p}", p=rel))
+            if len(problems) > 50:
+                break
     return problems
 
 

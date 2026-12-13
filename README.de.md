@@ -30,7 +30,7 @@ belegt ist.
 ## Sicherheit
 
 * Erst **kopieren**, dann **vergleichen** (Struktur, Größen, Zeitstempel, optional
-  Prüfsummen über alle Dateien), dann das Original in `*.simplinky-alt` **umbenennen**,
+  jede Datei Byte für Byte), dann das Original in `*.simplinky-alt` **umbenennen**,
   dann den **Link setzen** und prüfen. **Erst danach** wird das Original gelöscht.
 * **Programm-Helfer:** Vor dem Kopieren prüft Simplinky, welche Programme die Ordner benutzen,
   und unterscheidet *Schreiber* (z. B. ein Browser mit offenen Datenbanken) von harmlosen
