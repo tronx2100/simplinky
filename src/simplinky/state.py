@@ -7,9 +7,11 @@ Zuordnung auch ohne das lokale Register nachvollziehbar bleibt.
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import json
 import os
+import stat
 import time
 import uuid
 from dataclasses import asdict, dataclass, field
@@ -49,6 +51,25 @@ class Entry:
     @property
     def simplinky_root(self) -> Path:
         return Path(self.target_root) / TARGET_DIRNAME
+
+
+@contextlib.contextmanager
+def _root_writable(d: Path):
+    """Simplinky-Ordner kurz beschreibbar machen (er kann gegen Wegräumen gesperrt sein)."""
+    try:
+        mode = stat.S_IMODE(os.lstat(d).st_mode)
+    except OSError:
+        yield
+        return
+    locked = not mode & stat.S_IWUSR
+    if locked:
+        os.chmod(d, mode | stat.S_IWUSR)
+    try:
+        yield
+    finally:
+        if locked:
+            with contextlib.suppress(OSError):
+                os.chmod(d, mode)
 
 
 def _atomic_write_json(path: Path, data) -> None:
@@ -103,12 +124,13 @@ class Registry:
             if not sroot.is_dir():
                 continue
             try:
-                _atomic_write_json(sroot / MANIFEST_NAME, {
+                with _root_writable(sroot):
+                    _atomic_write_json(sroot / MANIFEST_NAME, {
                     "version": 1,
-                    "hint": "Von Simplinky verwaltet. Ordner hier nicht manuell löschen – "
-                            "zum Zurückholen Simplinky benutzen.",
-                    "entries": [asdict(e) for e in entries],
-                })
+                        "hint": "Von Simplinky verwaltet. Ordner hier nicht manuell löschen – "
+                                "zum Zurückholen Simplinky benutzen.",
+                        "entries": [asdict(e) for e in entries],
+                    })
             except OSError:
                 pass
 
@@ -129,7 +151,8 @@ class Registry:
         sroot = e.simplinky_root
         if not any(x.target_root == e.target_root for x in self.entries):
             try:
-                (sroot / MANIFEST_NAME).unlink(missing_ok=True)
+                with _root_writable(sroot):
+                    (sroot / MANIFEST_NAME).unlink(missing_ok=True)
             except OSError:
                 pass
 

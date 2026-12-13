@@ -46,6 +46,11 @@ belegt ist.
 * Gesperrt sind Systemordner, das Home selbst, `.ssh`/`.gnupg`, Einhängepunkte,
   fremde Dateien, Ziele auf demselben Laufwerk und Dateisysteme ohne Symlink-Support
   (FAT/exFAT/NTFS).
+* **Papierkorb-Schutz:** Die Gerüst-Ordner (`Simplinky/`, `Simplinky/home/`, …) werden
+  schreibgeschützt. So lässt sich der Ordner nicht versehentlich in den Papierkorb oder woandershin
+  verschieben. Die verschobenen Ordner selbst bleiben für deine Programme beschreibbar. Eine Datei
+  `WICHTIG – NICHT LÖSCHEN.txt` erklärt, was der Ordner ist. Endgültiges Löschen (`rm -rf`,
+  Shift+Entf) lässt sich so nicht verhindern – dafür braucht es Backups.
 * Eine Reserve (2 GB + 1 %) bleibt immer frei.
 
 ## Wo der Rückweg gespeichert ist

@@ -43,6 +43,11 @@ used or freed. The language follows your system (English/German) and can be chan
 * Blocked: system folders, your home folder itself, `.ssh`/`.gnupg`, mount points, files
   owned by other users, destinations on the same physical drive and file systems without
   proper symlink support (FAT/exFAT/NTFS).
+* **Trash protection:** the scaffold folders (`Simplinky/`, `Simplinky/home/`, …) are made
+  read-only, so the folder cannot be moved to the trash or elsewhere by accident. The moved
+  folders themselves stay writable for your programs. A note `IMPORTANT – DO NOT DELETE.txt`
+  explains what the folder is. Permanent deletion (`rm -rf`, Shift+Del) cannot be prevented
+  this way – keep backups.
 * A reserve (2 GB + 1 %) always stays free.
 
 ## Where the way back is stored

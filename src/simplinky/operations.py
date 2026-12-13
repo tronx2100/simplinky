@@ -28,6 +28,7 @@ from .drives import SUPPORTED_FS, fstype_of
 from .fsutil import (Cancelled, SimplinkyError, copy_tree, disk_free, human,
                      prune_empty_parents, safe_rmtree, scan_tree, snapshot, verify_tree)
 from .i18n import _
+from . import protect
 from .procs import writers
 
 MOVE_SUFFIX = ".simplinky-partial"
@@ -133,8 +134,11 @@ def check_target(target_root: str) -> str | None:
     if fs and fs not in SUPPORTED_FS:
         return _("Dateisystem „{fs}“ unterstützt keine sauberen Links/Rechte", fs=fs)
     sroot = Path(t) / TARGET_DIRNAME
-    probe = sroot if sroot.is_dir() else Path(t)
-    if not os.access(probe, os.W_OK):
+    if sroot.is_dir():
+        # Der Ordner darf gesperrt sein (Schutz) – entscheidend ist, dass er uns gehört.
+        if os.lstat(sroot).st_uid != os.getuid():
+            return _("Ziel ist nicht beschreibbar")
+    elif not os.access(t, os.W_OK):
         return _("Ziel ist nicht beschreibbar")
     return None
 
@@ -143,6 +147,12 @@ def check_target(target_root: str) -> str | None:
 
 def move_folder(source: str, target_root: str, registry: S.Registry,
                 opts: Options | None = None, rep: Reporter | None = None) -> S.Entry:
+    with protect.unlocked(os.path.realpath(target_root), registry):
+        return _move_folder(source, target_root, registry, opts, rep)
+
+
+def _move_folder(source: str, target_root: str, registry: S.Registry,
+                 opts: Options | None = None, rep: Reporter | None = None) -> S.Entry:
     opts = opts or Options()
     rep = rep or NullReporter()
     src = os.path.abspath(source)
@@ -266,6 +276,12 @@ def entry_health(e: S.Entry) -> str | None:
 
 def restore_entry(entry: S.Entry, registry: S.Registry,
                   opts: Options | None = None, rep: Reporter | None = None) -> None:
+    with protect.unlocked(entry.target_root, registry):
+        _restore_entry(entry, registry, opts, rep)
+
+
+def _restore_entry(entry: S.Entry, registry: S.Registry,
+                   opts: Options | None = None, rep: Reporter | None = None) -> None:
     opts = opts or Options()
     rep = rep or NullReporter()
     src, dest = entry.source, entry.stored
@@ -353,77 +369,83 @@ def recover(registry: S.Registry, rep: Reporter | None = None) -> list[str]:
     for e in list(registry.entries):
         if e.status == S.LINKED:
             continue
-        src, dest = e.source, e.stored
-        sroot = e.simplinky_root
-        staging = dest + MOVE_SUFFIX
-        backup = src + BACKUP_SUFFIX
-        rstaging = src + RESTORE_SUFFIX
-        parent = os.path.dirname(src)
-        try:
-            if not os.path.isdir(e.target_root):
-                notes.append(_("{src}: Ziel {target} nicht verfügbar – Wiederherstellung später.", src=src, target=e.target_root))
-                continue
-            if e.status == S.COPYING:
-                if os.path.isdir(src) and not os.path.islink(src):
-                    for p in (staging, dest):
-                        if os.path.lexists(p):
-                            safe_rmtree(p, [sroot])
-                    prune_empty_parents(Path(dest), sroot)
-                    registry.remove(e)
-                    notes.append(_("{src}: abgebrochenes Verschieben verworfen, Original unverändert.", src=src))
-                else:
-                    notes.append(_("{src}: unklarer Zustand – bitte manuell prüfen.", src=src))
-            elif e.status == S.SWAPPING:
-                if os.path.islink(src) and os.readlink(src) == dest and os.path.isdir(dest):
-                    if os.path.lexists(backup):
-                        safe_rmtree(backup, [parent])
-                    registry.set_status(e, S.LINKED)
-                    notes.append(_("{src}: Verschieben abgeschlossen.", src=src))
-                elif not os.path.lexists(src) and os.path.isdir(backup):
-                    os.rename(backup, src)
-                    if os.path.lexists(dest):
-                        safe_rmtree(dest, [sroot])
-                    prune_empty_parents(Path(dest), sroot)
-                    registry.remove(e)
-                    notes.append(_("{src}: Original wiederhergestellt.", src=src))
-                elif os.path.isdir(src) and not os.path.islink(src) and not os.path.lexists(backup):
-                    if os.path.lexists(dest):
-                        safe_rmtree(dest, [sroot])
-                    prune_empty_parents(Path(dest), sroot)
-                    registry.remove(e)
-                    notes.append(_("{src}: Verschieben verworfen, Original unverändert.", src=src))
-                else:
-                    notes.append(_("{src}: unklarer Zustand – bitte manuell prüfen.", src=src))
-            elif e.status == S.R_COPYING:
-                if os.path.lexists(rstaging):
-                    safe_rmtree(rstaging, [parent])
-                registry.set_status(e, S.LINKED)
-                notes.append(_("{src}: abgebrochenes Zurückholen verworfen, Link besteht weiter.", src=src))
-            elif e.status == S.R_SWAPPING:
-                if os.path.islink(src):
-                    if os.path.lexists(rstaging):
-                        safe_rmtree(rstaging, [parent])
-                    registry.set_status(e, S.LINKED)
-                    notes.append(_("{src}: Zurückholen verworfen, Link besteht weiter.", src=src))
-                elif not os.path.lexists(src) and os.path.isdir(rstaging):
-                    os.rename(rstaging, src)
-                    registry.set_status(e, S.R_CLEANUP)
-                    _finish_restore(e, registry, rep)
-                    notes.append(_("{src}: Zurückholen abgeschlossen.", src=src))
-                elif os.path.isdir(src):
-                    registry.set_status(e, S.R_CLEANUP)
-                    _finish_restore(e, registry, rep)
-                    notes.append(_("{src}: Zurückholen abgeschlossen.", src=src))
-                else:
-                    notes.append(_("{src}: unklarer Zustand – bitte manuell prüfen.", src=src))
-            elif e.status == S.R_CLEANUP:
-                _finish_restore(e, registry, rep)
-                notes.append(_("{src}: Aufräumen nach Zurückholen abgeschlossen.", src=src))
-        except OSError as ex:
-            notes.append(_("{src}: Wiederherstellung fehlgeschlagen: {err}", src=src, err=ex))
+        if not os.path.isdir(e.target_root):
+            notes.append(_("{src}: Ziel {target} nicht verfügbar – Wiederherstellung später.",
+                           src=e.source, target=e.target_root))
+            continue
+        with protect.unlocked(e.target_root, registry):
+            _recover_entry(e, registry, rep, notes)
     for n in notes:
         rep.log(n)
     return notes
+
+
+def _recover_entry(e: S.Entry, registry: S.Registry, rep: Reporter, notes: list[str]) -> None:
+    src, dest = e.source, e.stored
+    sroot = e.simplinky_root
+    staging = dest + MOVE_SUFFIX
+    backup = src + BACKUP_SUFFIX
+    rstaging = src + RESTORE_SUFFIX
+    parent = os.path.dirname(src)
+    try:
+        if e.status == S.COPYING:
+            if os.path.isdir(src) and not os.path.islink(src):
+                for p in (staging, dest):
+                    if os.path.lexists(p):
+                        safe_rmtree(p, [sroot])
+                prune_empty_parents(Path(dest), sroot)
+                registry.remove(e)
+                notes.append(_("{src}: abgebrochenes Verschieben verworfen, Original unverändert.", src=src))
+            else:
+                notes.append(_("{src}: unklarer Zustand – bitte manuell prüfen.", src=src))
+        elif e.status == S.SWAPPING:
+            if os.path.islink(src) and os.readlink(src) == dest and os.path.isdir(dest):
+                if os.path.lexists(backup):
+                    safe_rmtree(backup, [parent])
+                registry.set_status(e, S.LINKED)
+                notes.append(_("{src}: Verschieben abgeschlossen.", src=src))
+            elif not os.path.lexists(src) and os.path.isdir(backup):
+                os.rename(backup, src)
+                if os.path.lexists(dest):
+                    safe_rmtree(dest, [sroot])
+                prune_empty_parents(Path(dest), sroot)
+                registry.remove(e)
+                notes.append(_("{src}: Original wiederhergestellt.", src=src))
+            elif os.path.isdir(src) and not os.path.islink(src) and not os.path.lexists(backup):
+                if os.path.lexists(dest):
+                    safe_rmtree(dest, [sroot])
+                prune_empty_parents(Path(dest), sroot)
+                registry.remove(e)
+                notes.append(_("{src}: Verschieben verworfen, Original unverändert.", src=src))
+            else:
+                notes.append(_("{src}: unklarer Zustand – bitte manuell prüfen.", src=src))
+        elif e.status == S.R_COPYING:
+            if os.path.lexists(rstaging):
+                safe_rmtree(rstaging, [parent])
+            registry.set_status(e, S.LINKED)
+            notes.append(_("{src}: abgebrochenes Zurückholen verworfen, Link besteht weiter.", src=src))
+        elif e.status == S.R_SWAPPING:
+            if os.path.islink(src):
+                if os.path.lexists(rstaging):
+                    safe_rmtree(rstaging, [parent])
+                registry.set_status(e, S.LINKED)
+                notes.append(_("{src}: Zurückholen verworfen, Link besteht weiter.", src=src))
+            elif not os.path.lexists(src) and os.path.isdir(rstaging):
+                os.rename(rstaging, src)
+                registry.set_status(e, S.R_CLEANUP)
+                _finish_restore(e, registry, rep)
+                notes.append(_("{src}: Zurückholen abgeschlossen.", src=src))
+            elif os.path.isdir(src):
+                registry.set_status(e, S.R_CLEANUP)
+                _finish_restore(e, registry, rep)
+                notes.append(_("{src}: Zurückholen abgeschlossen.", src=src))
+            else:
+                notes.append(_("{src}: unklarer Zustand – bitte manuell prüfen.", src=src))
+        elif e.status == S.R_CLEANUP:
+            _finish_restore(e, registry, rep)
+            notes.append(_("{src}: Aufräumen nach Zurückholen abgeschlossen.", src=src))
+    except OSError as ex:
+        notes.append(_("{src}: Wiederherstellung fehlgeschlagen: {err}", src=src, err=ex))
 
 
 def link_status(path: str, registry: S.Registry) -> tuple[str, str]:

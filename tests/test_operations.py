@@ -49,8 +49,8 @@ def test_move_and_restore_roundtrip(env):
     assert snapshot(src) == before
     assert not Path(e.stored).exists()
     assert reg.entries == []
-    # leere Spiegelordner aufgeräumt
-    assert list((target / "Simplinky").iterdir()) == []
+    # leere Spiegelordner, Hinweisdatei und Simplinky-Ordner selbst aufgeräumt
+    assert not (target / "Simplinky").exists()
 
 
 def test_refuses_protected_and_nested(env):

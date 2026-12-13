@@ -261,6 +261,7 @@ EN: dict[str, str] = {
     "Gedrosselt angebunden": "Connected at reduced speed",
     "Ordner werden abgelegt in &nbsp;<b>{p}</b>": "Folders will be stored in &nbsp;<b>{p}</b>",
     "Bitte ein Ziel-Laufwerk auswählen.": "Please select a destination drive.",
+    "🔒 gegen Papierkorb geschützt": "🔒 protected against trashing",
     "✓ verlinkt": "✓ linked",
     "<b>Verschoben</b> &nbsp;{n} Ordner · {size}": "<b>Moved</b> &nbsp;{n} folder(s) · {size}",
     "<b>Verschoben</b> &nbsp;<span style='opacity:.6'>noch nichts – bereit, wenn du es bist</span>":

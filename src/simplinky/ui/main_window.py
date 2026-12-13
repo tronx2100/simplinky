@@ -20,7 +20,7 @@ from .. import state as S
 from ..drives import Drive, drive_for_path, list_drives
 from ..fsutil import disk_free, human
 from ..i18n import LANGUAGES, _, set_language
-from .. import procs
+from .. import procs, protect
 from .dialogs import AppsDialog, ConfirmDialog, RecommendDialog, about_text
 from .theme import ACCENTS, Theme, ThemeManager
 from .widgets import DriveCard, Logo, SizeService, SpaceBar, badge, paint_logo, space_text
@@ -716,7 +716,10 @@ class MainWindow(QMainWindow):
         for c in self.cards:
             c.set_delta(total if c is self.target else 0)
         if self.target:
-            self.target_label.setText(_("Ordner werden abgelegt in &nbsp;<b>{p}</b>", p=os.path.join(self.target.target_root, "Simplinky")))
+            text = _("Ordner werden abgelegt in &nbsp;<b>{p}</b>", p=os.path.join(self.target.target_root, "Simplinky"))
+            if protect.is_locked(self.target.target_root):
+                text += " &nbsp;·&nbsp; " + _("🔒 gegen Papierkorb geschützt")
+            self.target_label.setText(text)
         else:
             self.target_label.setText(_("Bitte ein Ziel-Laufwerk auswählen."))
         self._update_buttons()

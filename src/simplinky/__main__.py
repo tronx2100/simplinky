@@ -41,6 +41,11 @@ def main() -> int:
     for d in list_drives():
         registry.import_manifest(d.mountpoint)
     notes = O.recover(registry)
+    # Bestehende Simplinky-Ordner gegen versehentliches Wegräumen sperren
+    from . import protect
+    for root in {e.target_root for e in registry.entries}:
+        if os.path.isdir(root):
+            protect.lock(root, registry)
 
     win = MainWindow(themes, registry, notes)
     win.show()
