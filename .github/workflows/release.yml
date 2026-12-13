@@ -1,0 +1,57 @@
+name: Release
+
+# Auslöser: ein Versions-Tag, z. B.  git tag v0.1.1 && git push origin v0.1.1
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    # Bau auf Ubuntu 22.04 (glibc 2.35): Die PyInstaller-Datei läuft damit auf
+    # Ubuntu 22.04+, Debian 12+ und allen neueren Systemen.
+    container: ubuntu:22.04
+    steps:
+      - name: Werkzeuge und Qt-Laufzeitbibliotheken
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            ca-certificates curl git binutils file \
+            libegl1 libgl1 libglib2.0-0 libfontconfig1 libfreetype6 libdbus-1-3 \
+            libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 \
+            libxcb-shape0 libxcb-xkb1 libxcb-randr0 libxcb-render-util0 libxcb-image0
+
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+
+      - name: Tag passt zur Version in pyproject.toml?
+        run: |
+          VERSION=$(grep -m1 '^version' pyproject.toml | cut -d'"' -f2)
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME passt nicht zu pyproject.toml ($VERSION)"
+            exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Tests, PyInstaller, .deb
+        run: ./build.sh
+
+      - name: Release-Dateien vorbereiten
+        run: |
+          mkdir -p release
+          cp dist/simplinky "release/simplinky-${VERSION}-x86_64-linux"
+          cp dist/simplinky_${VERSION}_*.deb release/
+          cd release && sha256sum * > SHA256SUMS && cat SHA256SUMS
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          name: Simplinky ${{ env.VERSION }}
+          generate_release_notes: true
+          files: release/*

@@ -64,10 +64,21 @@ uv run pytest              # Tests
 ./build.sh                 # Tests → PyInstaller-Einzeldatei → .deb in dist/
 ```
 
+## Release erstellen
+
+1. `version` in `pyproject.toml` erhöhen (z. B. `0.1.1`) und committen.
+2. `git tag v0.1.1 && git push origin v0.1.1`
+
+GitHub Actions führt dann die Tests aus, baut die Einzeldatei und das `.deb` auf Ubuntu 22.04
+(glibc 2.35, läuft also auf Ubuntu 22.04+, Debian 12+ und neuer) und veröffentlicht beides
+mit `SHA256SUMS` als Release.
+
 ## Installieren
 
+Das `.deb` von der [Release-Seite](https://github.com/tronx2100/simplinky/releases) laden und:
+
 ```bash
-sudo apt install ./dist/simplinky_0.1.0_amd64.deb
+sudo apt install ./simplinky_*_amd64.deb
 ```
 
 ## Lizenz
