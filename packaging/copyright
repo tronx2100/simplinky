@@ -1,0 +1,11 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: simplinky
+Upstream-Contact: tronx2100 <123514006+tronx2100@users.noreply.github.com>
+Source: https://github.com/tronx2100/simplinky
+
+Files: *
+Copyright: 2026 tronx2100
+License: PolyForm-Noncommercial-1.0.0
+ Nutzung für nicht-kommerzielle Zwecke erlaubt. Kommerzielle Nutzung nur mit
+ ausdrücklicher Erlaubnis des Lizenzgebers.
+ Vollständiger Text: https://polyformproject.org/licenses/noncommercial/1.0.0

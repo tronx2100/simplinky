@@ -1,0 +1,416 @@
+"""Verschieben, Verlinken, Zurückholen – mit Journal und Wiederherstellung.
+
+Ablauf "Verschieben" (die Quelle bleibt bis zum Schluss unangetastet):
+  1. Prüfungen (Pfad, Dateisystem, Platz, Rechte)
+  2. Kopie nach  <Ziel>/Simplinky/<pfad>.simplinky-partial
+  3. Prüfung Kopie == Quelle (Struktur, Größen, Zeiten, optional Prüfsummen)
+     und Quelle hat sich während des Kopierens nicht verändert
+  4. partial -> endgültiger Name
+  5. Quelle -> <quelle>.simplinky-alt  (Umbenennen, gleiches Dateisystem)
+  6. Symlink <quelle> -> <Ziel>/Simplinky/<pfad>, Link prüfen
+  7. <quelle>.simplinky-alt löschen
+
+Ablauf "Zurückholen" ist das Spiegelbild. Jeder Schritt wird im Register
+vermerkt, sodass ein Absturz/Stromausfall per recover() sauber aufgelöst wird.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from . import TARGET_DIRNAME
+from . import state as S
+from .drives import SUPPORTED_FS, fstype_of
+from .fsutil import (Cancelled, SimplinkyError, copy_tree, disk_free, human,
+                     prune_empty_parents, safe_rmtree, scan_tree, snapshot, verify_tree)
+
+MOVE_SUFFIX = ".simplinky-partial"
+BACKUP_SUFFIX = ".simplinky-alt"
+RESTORE_SUFFIX = ".simplinky-restore"
+
+PROTECTED = {"/", "/bin", "/boot", "/dev", "/etc", "/lib", "/lib64", "/opt", "/proc", "/root",
+             "/run", "/sbin", "/srv", "/sys", "/tmp", "/usr", "/var", "/home", "/media", "/mnt"}
+PROTECTED_REL = {".ssh", ".gnupg", ".local", ".local/share", ".config", ".pki", ".local/share/simplinky"}
+
+
+class Reporter(Protocol):
+    def log(self, msg: str) -> None: ...
+    def phase(self, text: str, total: int) -> None: ...
+    def advance(self, n: int) -> None: ...
+    def cancelled(self) -> bool: ...
+
+
+class NullReporter:
+    def log(self, msg: str) -> None:
+        pass
+
+    def phase(self, text: str, total: int) -> None:
+        pass
+
+    def advance(self, n: int) -> None:
+        pass
+
+    def cancelled(self) -> bool:
+        return False
+
+
+@dataclass
+class Options:
+    deep_verify: bool = True
+    reserve_bytes: int = 2 * 1000**3      # mindestens so viel muss frei bleiben
+    allow_same_device: bool = False       # nur für Tests
+
+
+def reserve_for(size: int, opts: Options) -> int:
+    return opts.reserve_bytes + size // 100
+
+
+def stored_path(source: str, target_root: str) -> Path:
+    """Spiegelt den absoluten Quellpfad unter <Ziel>/Simplinky/ (kollisionsfrei)."""
+    rel = os.path.abspath(source).lstrip("/")
+    return Path(target_root) / TARGET_DIRNAME / rel
+
+
+def _home() -> str:
+    return os.path.realpath(os.path.expanduser("~"))
+
+
+# ------------------------------------------------------------------ Prüfungen
+
+def check_source(source: str, registry: S.Registry) -> str | None:
+    """Gibt einen Grund zurück, warum *source* nicht verschoben werden darf – oder None."""
+    p = os.path.abspath(source)
+    if os.path.islink(p):
+        e = registry.by_source(p)
+        return "ist bereits verlinkt" if e else "ist ein Symlink"
+    if not os.path.isdir(p):
+        return "ist kein Ordner"
+    real = os.path.realpath(p)
+    if real != p:
+        return "liegt in einem verlinkten Ordner"
+    home = _home()
+    if real in PROTECTED or real == home:
+        return "ist ein geschützter Systemordner"
+    if real.startswith(home + "/") and os.path.relpath(real, home) in PROTECTED_REL:
+        return "ist ein geschützter Ordner"
+    if os.path.basename(real) == TARGET_DIRNAME or f"/{TARGET_DIRNAME}/" in real + "/":
+        return "liegt in einem Simplinky-Ziel"
+    if real.endswith((MOVE_SUFFIX, BACKUP_SUFFIX, RESTORE_SUFFIX)):
+        return "ist ein Simplinky-Zwischenordner"
+    if os.path.ismount(real):
+        return "ist ein Einhängepunkt"
+    st = os.lstat(real)
+    if st.st_uid != os.getuid():
+        return "gehört einem anderen Benutzer"
+    if not os.access(os.path.dirname(real), os.W_OK):
+        return "Elternordner ist nicht beschreibbar"
+    return None
+
+
+def check_target(target_root: str) -> str | None:
+    t = os.path.abspath(target_root)
+    if not os.path.isdir(t):
+        return "Ziel existiert nicht"
+    fs = fstype_of(t)
+    if fs and fs not in SUPPORTED_FS:
+        return f"Dateisystem „{fs}“ unterstützt keine sauberen Links/Rechte"
+    sroot = Path(t) / TARGET_DIRNAME
+    probe = sroot if sroot.is_dir() else Path(t)
+    if not os.access(probe, os.W_OK):
+        return "Ziel ist nicht beschreibbar"
+    return None
+
+
+# ------------------------------------------------------------------ Verschieben
+
+def move_folder(source: str, target_root: str, registry: S.Registry,
+                opts: Options | None = None, rep: Reporter | None = None) -> S.Entry:
+    opts = opts or Options()
+    rep = rep or NullReporter()
+    src = os.path.abspath(source)
+    target_root = os.path.realpath(target_root)
+
+    reason = check_source(src, registry)
+    if reason:
+        raise SimplinkyError(f"{src} {reason}.")
+    reason = check_target(target_root)
+    if reason:
+        raise SimplinkyError(reason + ".")
+    if not opts.allow_same_device and os.lstat(src).st_dev == os.stat(target_root).st_dev:
+        raise SimplinkyError("Quelle und Ziel liegen auf demselben Laufwerk – Verschieben bringt nichts.")
+    if target_root == src or target_root.startswith(src + "/"):
+        raise SimplinkyError("Das Ziel liegt innerhalb der Quelle.")
+
+    dest = stored_path(src, target_root)
+    staging = dest.with_name(dest.name + MOVE_SUFFIX)
+    sroot = Path(target_root) / TARGET_DIRNAME
+    if os.path.lexists(dest):
+        raise SimplinkyError(f"Im Ziel existiert bereits: {dest}")
+
+    rep.phase(f"Analysiere {os.path.basename(src)} …", 0)
+    info = scan_tree(src, rep.cancelled)
+    if info.mounts:
+        raise SimplinkyError(f"Enthält eingehängte Ordner (z. B. {info.mounts[0]}) – abgebrochen.")
+    if info.unreadable:
+        raise SimplinkyError(f"Nicht lesbar: {info.unreadable[0]}"
+                             + (f" (+{len(info.unreadable) - 1} weitere)" if len(info.unreadable) > 1 else ""))
+    free, _ = disk_free(target_root)
+    need = info.needed + reserve_for(info.needed, opts)
+    if free < need:
+        raise SimplinkyError(f"Zu wenig Platz im Ziel: benötigt {human(need)} (inkl. Reserve), frei {human(free)}.")
+    for s in info.skipped:
+        rep.log(f"Hinweis: Spezialdatei wird nicht kopiert: {s}")
+
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if os.path.lexists(staging):
+        safe_rmtree(staging, [sroot])
+
+    entry = registry.add(S.Entry(source=src, stored=str(dest), target_root=target_root,
+                                 size=info.needed, files=info.files, status=S.COPYING))
+    try:
+        before = snapshot(src, rep.cancelled)
+        rep.phase(f"Kopiere {os.path.basename(src)}", info.apparent)
+        copy_tree(src, staging, rep.advance, rep.cancelled)
+        os.sync()
+
+        if snapshot(src, rep.cancelled) != before:
+            raise SimplinkyError("Die Quelle wurde während des Kopierens verändert. "
+                                 "Bitte das zugehörige Programm schließen und erneut versuchen.")
+        rep.phase("Prüfe Kopie" + (" (Prüfsummen)" if opts.deep_verify else ""),
+                  info.apparent if opts.deep_verify else 0)
+        problems = verify_tree(src, staging, opts.deep_verify, rep.advance, rep.cancelled, src_snap=before)
+        if problems:
+            raise SimplinkyError("Kopie weicht ab:\n  " + "\n  ".join(problems[:10]))
+        os.rename(staging, dest)
+    except BaseException:
+        rep.log("Abbruch – räume Teilkopie auf, die Quelle bleibt unverändert.")
+        for p in (staging, dest):
+            if os.path.lexists(p):
+                try:
+                    safe_rmtree(p, [sroot])
+                except OSError as e:
+                    rep.log(f"Konnte {p} nicht entfernen: {e}")
+        prune_empty_parents(dest, sroot)
+        registry.remove(entry)
+        raise
+
+    # ---- ab hier kein Abbruch mehr: Tausch Quelle <-> Link
+    rep.phase("Setze Link", 0)
+    registry.set_status(entry, S.SWAPPING)
+    backup = src + BACKUP_SUFFIX
+    if os.path.lexists(backup):
+        raise SimplinkyError(f"Es existiert bereits {backup} – bitte prüfen.")
+    os.rename(src, backup)
+    try:
+        os.symlink(str(dest), src)
+        if os.path.realpath(src) != os.path.realpath(dest) or not os.path.isdir(src):
+            raise SimplinkyError("Link zeigt nicht auf die Kopie.")
+    except BaseException:
+        if os.path.islink(src):
+            os.unlink(src)
+        os.rename(backup, src)
+        safe_rmtree(dest, [sroot])
+        prune_empty_parents(dest, sroot)
+        registry.remove(entry)
+        raise
+    registry.set_status(entry, S.LINKED)
+
+    rep.phase("Entferne Original", 0)
+    try:
+        safe_rmtree(backup, [os.path.dirname(src)])
+    except OSError as e:
+        rep.log(f"Warnung: Original-Sicherung {backup} konnte nicht entfernt werden: {e}")
+    rep.log(f"✔ {src} → {dest}")
+    return entry
+
+
+# ------------------------------------------------------------------ Zurückholen
+
+def entry_health(e: S.Entry) -> str | None:
+    """None = alles in Ordnung, sonst Problembeschreibung."""
+    if e.status != S.LINKED:
+        return "unvollständiger Vorgang"
+    if not os.path.isdir(e.target_root):
+        return "Ziellaufwerk nicht eingehängt"
+    if not os.path.islink(e.source):
+        return "Quelle ist kein Link mehr"
+    if os.readlink(e.source) != e.stored:
+        return "Link zeigt woanders hin"
+    if not os.path.isdir(e.stored):
+        return "Daten im Ziel fehlen"
+    return None
+
+
+def restore_entry(entry: S.Entry, registry: S.Registry,
+                  opts: Options | None = None, rep: Reporter | None = None) -> None:
+    opts = opts or Options()
+    rep = rep or NullReporter()
+    src, dest = entry.source, entry.stored
+    sroot = entry.simplinky_root
+    problem = entry_health(entry)
+    if problem:
+        raise SimplinkyError(f"{src}: {problem}.")
+
+    staging = src + RESTORE_SUFFIX
+    parent = os.path.dirname(src)
+    if not os.access(parent, os.W_OK):
+        raise SimplinkyError(f"{parent} ist nicht beschreibbar.")
+    rep.phase(f"Analysiere {os.path.basename(src)} …", 0)
+    info = scan_tree(dest, rep.cancelled)
+    free, _ = disk_free(parent)
+    need = info.needed + reserve_for(info.needed, opts)
+    if free < need:
+        raise SimplinkyError(f"Zu wenig Platz am Ursprung: benötigt {human(need)} (inkl. Reserve), frei {human(free)}.")
+    if os.path.lexists(staging):
+        safe_rmtree(staging, [parent])
+
+    registry.set_status(entry, S.R_COPYING)
+    try:
+        before = snapshot(dest, rep.cancelled)
+        rep.phase(f"Hole {os.path.basename(src)} zurück", info.apparent)
+        copy_tree(dest, staging, rep.advance, rep.cancelled)
+        os.sync()
+        if snapshot(dest, rep.cancelled) != before:
+            raise SimplinkyError("Die Daten wurden während des Kopierens verändert. "
+                                 "Bitte das zugehörige Programm schließen und erneut versuchen.")
+        rep.phase("Prüfe Kopie" + (" (Prüfsummen)" if opts.deep_verify else ""),
+                  info.apparent if opts.deep_verify else 0)
+        problems = verify_tree(dest, staging, opts.deep_verify, rep.advance, rep.cancelled, src_snap=before)
+        if problems:
+            raise SimplinkyError("Kopie weicht ab:\n  " + "\n  ".join(problems[:10]))
+    except BaseException:
+        rep.log("Abbruch – räume Teilkopie auf, der Link bleibt bestehen.")
+        if os.path.lexists(staging):
+            safe_rmtree(staging, [parent])
+        registry.set_status(entry, S.LINKED)
+        raise
+
+    rep.phase("Ersetze Link durch Ordner", 0)
+    registry.set_status(entry, S.R_SWAPPING)
+    os.unlink(src)
+    try:
+        os.rename(staging, src)
+    except BaseException:
+        os.symlink(dest, src)
+        safe_rmtree(staging, [parent])
+        registry.set_status(entry, S.LINKED)
+        raise
+    registry.set_status(entry, S.R_CLEANUP)
+
+    rep.phase("Entferne Daten im Ziel", 0)
+    _finish_restore(entry, registry, rep)
+    rep.log(f"✔ {dest} → {src}")
+
+
+def _finish_restore(entry: S.Entry, registry: S.Registry, rep: Reporter) -> None:
+    sroot = entry.simplinky_root
+    if os.path.isdir(entry.source) and not os.path.islink(entry.source):
+        if os.path.lexists(entry.stored):
+            try:
+                safe_rmtree(entry.stored, [sroot])
+            except OSError as e:
+                rep.log(f"Warnung: {entry.stored} konnte nicht entfernt werden: {e}")
+        prune_empty_parents(Path(entry.stored), sroot)
+    registry.remove(entry)
+
+
+# ------------------------------------------------------------------ Wiederherstellung
+
+def recover(registry: S.Registry, rep: Reporter | None = None) -> list[str]:
+    """Löst unterbrochene Vorgänge (Absturz, Stromausfall) sicher auf."""
+    rep = rep or NullReporter()
+    notes: list[str] = []
+    for e in list(registry.entries):
+        if e.status == S.LINKED:
+            continue
+        src, dest = e.source, e.stored
+        sroot = e.simplinky_root
+        staging = dest + MOVE_SUFFIX
+        backup = src + BACKUP_SUFFIX
+        rstaging = src + RESTORE_SUFFIX
+        parent = os.path.dirname(src)
+        try:
+            if not os.path.isdir(e.target_root):
+                notes.append(f"{src}: Ziel {e.target_root} nicht verfügbar – Wiederherstellung später.")
+                continue
+            if e.status == S.COPYING:
+                if os.path.isdir(src) and not os.path.islink(src):
+                    for p in (staging, dest):
+                        if os.path.lexists(p):
+                            safe_rmtree(p, [sroot])
+                    prune_empty_parents(Path(dest), sroot)
+                    registry.remove(e)
+                    notes.append(f"{src}: abgebrochenes Verschieben verworfen, Original unverändert.")
+                else:
+                    notes.append(f"{src}: unklarer Zustand – bitte manuell prüfen.")
+            elif e.status == S.SWAPPING:
+                if os.path.islink(src) and os.readlink(src) == dest and os.path.isdir(dest):
+                    if os.path.lexists(backup):
+                        safe_rmtree(backup, [parent])
+                    registry.set_status(e, S.LINKED)
+                    notes.append(f"{src}: Verschieben abgeschlossen.")
+                elif not os.path.lexists(src) and os.path.isdir(backup):
+                    os.rename(backup, src)
+                    if os.path.lexists(dest):
+                        safe_rmtree(dest, [sroot])
+                    prune_empty_parents(Path(dest), sroot)
+                    registry.remove(e)
+                    notes.append(f"{src}: Original wiederhergestellt.")
+                elif os.path.isdir(src) and not os.path.islink(src) and not os.path.lexists(backup):
+                    if os.path.lexists(dest):
+                        safe_rmtree(dest, [sroot])
+                    prune_empty_parents(Path(dest), sroot)
+                    registry.remove(e)
+                    notes.append(f"{src}: Verschieben verworfen, Original unverändert.")
+                else:
+                    notes.append(f"{src}: unklarer Zustand – bitte manuell prüfen.")
+            elif e.status == S.R_COPYING:
+                if os.path.lexists(rstaging):
+                    safe_rmtree(rstaging, [parent])
+                registry.set_status(e, S.LINKED)
+                notes.append(f"{src}: abgebrochenes Zurückholen verworfen, Link besteht weiter.")
+            elif e.status == S.R_SWAPPING:
+                if os.path.islink(src):
+                    if os.path.lexists(rstaging):
+                        safe_rmtree(rstaging, [parent])
+                    registry.set_status(e, S.LINKED)
+                    notes.append(f"{src}: Zurückholen verworfen, Link besteht weiter.")
+                elif not os.path.lexists(src) and os.path.isdir(rstaging):
+                    os.rename(rstaging, src)
+                    registry.set_status(e, S.R_CLEANUP)
+                    _finish_restore(e, registry, rep)
+                    notes.append(f"{src}: Zurückholen abgeschlossen.")
+                elif os.path.isdir(src):
+                    registry.set_status(e, S.R_CLEANUP)
+                    _finish_restore(e, registry, rep)
+                    notes.append(f"{src}: Zurückholen abgeschlossen.")
+                else:
+                    notes.append(f"{src}: unklarer Zustand – bitte manuell prüfen.")
+            elif e.status == S.R_CLEANUP:
+                _finish_restore(e, registry, rep)
+                notes.append(f"{src}: Aufräumen nach Zurückholen abgeschlossen.")
+        except OSError as ex:
+            notes.append(f"{src}: Wiederherstellung fehlgeschlagen: {ex}")
+    for n in notes:
+        rep.log(n)
+    return notes
+
+
+def link_status(path: str, registry: S.Registry) -> tuple[str, str]:
+    """(kind, text) für die Anzeige in der Quellliste."""
+    e = registry.by_source(path)
+    if e:
+        h = entry_health(e)
+        return ("bad", h) if h else ("linked", "→ " + e.target_root)
+    if os.path.islink(path):
+        return ("link", "Symlink")
+    try:
+        if stat.S_ISDIR(os.lstat(path).st_mode) and os.path.ismount(path):
+            return ("mount", "Einhängepunkt")
+    except OSError:
+        pass
+    return ("", "")
