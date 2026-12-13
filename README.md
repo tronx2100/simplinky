@@ -29,9 +29,13 @@ used or freed. The language follows your system (English/German) and can be chan
 * **Copy** first, then **compare** (structure, sizes, timestamps, and optionally checksums
   over every file), then **rename** the original to `*.simplinky-alt`, then **create the link**
   and verify it. **Only then** is the original deleted.
-* If the source changes while copying (e.g. because the browser is still running), the
-  operation is aborted. Before starting, Simplinky tells you which programs are using
-  the folders.
+* **Program helper:** before copying, Simplinky checks which programs are using the folders
+  and tells *writers* (e.g. a browser with open databases) apart from harmless *readers*
+  (font caches, a model loaded via mmap, a terminal sitting in the folder). Writers can be
+  closed cleanly with one click (browsers save their session) and restarted automatically
+  afterwards. Desktop and system services are never closed.
+* Right before the switch, Simplinky checks once more whether anything is still writing, and
+  if the source changed while copying it aborts. In both cases the original stays untouched.
 * Every step is journaled (`~/.local/share/simplinky/registry.json`). After a crash or power
   loss, Simplinky resolves everything safely on the next start.
 * Each destination also holds `Simplinky/.simplinky.json`, so the mapping survives a

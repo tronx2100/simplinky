@@ -110,6 +110,8 @@ EN: dict[str, str] = {
     "Es existiert bereits {p} – bitte prüfen.": "{p} already exists – please check.",
     "Link zeigt nicht auf die Kopie.": "Link does not point to the copy.",
     "Entferne Original": "Removing original",
+    "Ein Programm schreibt noch in den Ordner: {apps}. Bitte schließen und erneut versuchen.":
+        "A program is still writing to the folder: {apps}. Please close it and try again.",
     "Warnung: Original-Sicherung {p} konnte nicht entfernt werden: {err}":
         "Warning: could not remove original backup {p}: {err}",
 
@@ -305,4 +307,35 @@ EN: dict[str, str] = {
     "Bitte warten, bis der Vorgang fertig ist – oder zuerst „Abbrechen“ drücken.":
         "Please wait until the operation has finished – or press “Cancel” first.",
     "Sprache geändert": "Language changed",
+    # ---------------------------------------------------------------- Programme schließen
+    "Programme schließen": "Close programs",
+    "VOR DEM KOPIEREN": "BEFORE COPYING",
+    "Diese Programme benutzen die Ordner": "These programs are using the folders",
+    "Programme, die gerade schreiben, müssen geschlossen sein – sonst könnten ihre letzten Änderungen verloren gehen. Programme, die nur lesen, stören nicht.":
+        "Programs that are writing must be closed – otherwise their latest changes could be lost. Programs that only read are no problem.",
+    "Beendete Programme danach wieder starten": "Restart closed programs afterwards",
+    "Trotzdem fortfahren": "Continue anyway",
+    "Erneut prüfen": "Check again",
+    "Erzwingen": "Force quit",
+    "Programme beenden": "Close programs",
+    "{n} Prozess(e)": "{n} process(es)",
+    "SYSTEMDIENST · SCHREIBT": "SYSTEM SERVICE · WRITING",
+    "Gehört zur Desktop-Sitzung und wird nicht automatisch beendet.":
+        "Part of the desktop session and will not be closed automatically.",
+    "SCHREIBT": "WRITING",
+    "LIEST NUR · UNKRITISCH": "READ-ONLY · HARMLESS",
+    "Kein Programm schreibt mehr in die Ordner.": "No program is writing to the folders any more.",
+    "Ein Systemdienst schreibt in den Ordner und wird nicht automatisch beendet. Bei reinen Caches ist „Trotzdem fortfahren“ meist unproblematisch.":
+        "A system service is writing to the folder and will not be closed automatically. For pure caches, “Continue anyway” is usually fine.",
+    "„Programme beenden“ schließt sie sauber (Browser speichern dabei ihre Sitzung).":
+        "“Close programs” shuts them down cleanly (browsers save their session).",
+    "Warte, bis die Programme beendet sind: {apps} …": "Waiting for the programs to exit: {apps} …",
+    "{apps} reagiert nicht. „Erzwingen“ beendet sofort – ungespeicherte Daten in diesem Programm gehen dabei verloren.":
+        "{apps} is not responding. “Force quit” ends it immediately – unsaved data in that program will be lost.",
+    "Programme sofort beenden? Ungespeicherte Daten gehen verloren.": "Quit programs immediately? Unsaved data will be lost.",
+    "Diese Programme laufen weiter. Ändern sie während des Kopierens etwas, bricht Simplinky sicher ab. Was sie nach dem Umschalten noch in bereits geöffnete Dateien schreiben, kann verloren gehen. Nur für Caches empfehlenswert. Fortfahren?":
+        "These programs keep running. If they change anything while copying, Simplinky aborts safely. Anything they write into already open files after the switch may be lost. Only recommended for caches. Continue?",
+    "Nur lesend geöffnet (unkritisch): {apps}": "Open read-only (harmless): {apps}",
+    "Starte wieder: {apps}": "Restarting: {apps}",
+    "Neustart fehlgeschlagen: {err}": "Restart failed: {err}",
 }

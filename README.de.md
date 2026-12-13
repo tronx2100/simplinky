@@ -32,8 +32,13 @@ belegt ist.
 * Erst **kopieren**, dann **vergleichen** (Struktur, Größen, Zeitstempel, optional
   Prüfsummen über alle Dateien), dann das Original in `*.simplinky-alt` **umbenennen**,
   dann den **Link setzen** und prüfen. **Erst danach** wird das Original gelöscht.
-* Verändert sich die Quelle während des Kopierens (z. B. weil der Browser läuft), wird
-  abgebrochen. Vorab warnt Simplinky, welche Programme die Ordner gerade benutzen.
+* **Programm-Helfer:** Vor dem Kopieren prüft Simplinky, welche Programme die Ordner benutzen,
+  und unterscheidet *Schreiber* (z. B. ein Browser mit offenen Datenbanken) von harmlosen
+  *Lesern* (Schriftart-Caches, ein per mmap geladenes Modell, ein Terminal im Ordner).
+  Schreiber lassen sich per Knopfdruck sauber beenden (Browser speichern ihre Sitzung) und
+  danach automatisch wieder starten. Desktop- und Systemdienste werden nie beendet.
+* Direkt vor dem Umschalten wird noch einmal geprüft, ob jemand schreibt. Hat sich die Quelle
+  während des Kopierens verändert, wird abgebrochen. In beiden Fällen bleibt das Original unangetastet.
 * Jeder Schritt steht im Journal (`~/.local/share/simplinky/registry.json`). Nach einem
   Absturz oder Stromausfall löst Simplinky beim nächsten Start alles sicher auf.
 * Im Ziel liegt zusätzlich `Simplinky/.simplinky.json`, sodass die Zuordnung auch nach

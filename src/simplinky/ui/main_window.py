@@ -20,8 +20,8 @@ from .. import state as S
 from ..drives import Drive, drive_for_path, list_drives
 from ..fsutil import disk_free, human
 from ..i18n import LANGUAGES, _, set_language
-from ..procs import processes_using
-from .dialogs import ConfirmDialog, RecommendDialog, about_text
+from .. import procs
+from .dialogs import AppsDialog, ConfirmDialog, RecommendDialog, about_text
 from .theme import ACCENTS, Theme, ThemeManager
 from .widgets import DriveCard, Logo, SizeService, SpaceBar, badge, paint_logo, space_text
 from .worker import OpWorker
@@ -791,11 +791,7 @@ class MainWindow(QMainWindow):
                                  _("Benötigt {need} (inkl. Sicherheitsreserve), frei sind {free}.", need=human(need), free=human(free)))
             return
         paths = list(self.selected)
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            users = processes_using(paths)
-        finally:
-            QApplication.restoreOverrideCursor()
+        readers = self._readers(paths)
         home = os.path.expanduser("~")
         rows = [(f"<b>{'~' + p[len(home):] if p.startswith(home + '/') else p}</b>",
                  human(self.sizes.cache.get(p))) for p in paths]
@@ -803,14 +799,17 @@ class MainWindow(QMainWindow):
                    drive=self.target.drive.title, link=self.target.drive.link_text),
                  _("Gesamt <b>{total}</b> · danach im Ziel noch <b>{free}</b> frei", total=human(total), free=human(free - total)),
                  _("Original wird erst gelöscht, wenn Kopie geprüft und Link gesetzt ist")]
-        warnings = [f"<b>{os.path.basename(p)}</b> wird gerade benutzt von: {', '.join(sorted(u))} – "
-                    f"bitte vorher schließen" for p, u in users.items()]
-        dlg = ConfirmDialog(_("VERSCHIEBEN"), _("{n} Ordner verschieben?", n=len(paths)), rows, facts, warnings,
+        if readers:
+            facts.append(_("Nur lesend geöffnet (unkritisch): {apps}", apps=", ".join(readers)))
+        dlg = ConfirmDialog(_("VERSCHIEBEN"), _("{n} Ordner verschieben?", n=len(paths)), rows, facts, [],
                             _("Jetzt verschieben"), self.deep, self)
         if not dlg.exec():
             return
         self._set_deep(dlg.deep.isChecked())
-        self.start([("move", p, target) for p in paths])
+        prepared = self._close_writers(paths)
+        if prepared is None:
+            return
+        self.start([("move", p, target) for p in paths], *prepared)
 
     def on_restore(self, entries: list[S.Entry] | None = None) -> None:
         entries = entries or self._checked_entries()
@@ -821,11 +820,8 @@ class MainWindow(QMainWindow):
         if bad:
             QMessageBox.critical(self, _("Zurückholen nicht möglich"), "\n".join(bad))
             return
-        QApplication.setOverrideCursor(Qt.WaitCursor)
-        try:
-            users = processes_using([e.stored for e in entries] + [e.source for e in entries])
-        finally:
-            QApplication.restoreOverrideCursor()
+        busy_paths = [e.stored for e in entries]
+        readers = self._readers(busy_paths)
         rows, facts = [], []
         by_parent: dict[int, int] = {}
         for e in entries:
@@ -842,21 +838,61 @@ class MainWindow(QMainWindow):
                 return
         facts.append(_("Daten werden zurückkopiert und geprüft, erst dann wird der Link ersetzt"))
         facts.append(_("Die Kopie im Ziel wird erst danach entfernt"))
-        warnings = [f"<b>{os.path.basename(p)}</b> wird gerade benutzt von: {', '.join(sorted(u))} – "
-                    f"bitte vorher schließen" for p, u in users.items()]
-        dlg = ConfirmDialog(_("ZURÜCKHOLEN"), _("{n} Ordner zurückholen?", n=len(entries)), rows, facts, warnings,
+        if readers:
+            facts.append(_("Nur lesend geöffnet (unkritisch): {apps}", apps=", ".join(readers)))
+        dlg = ConfirmDialog(_("ZURÜCKHOLEN"), _("{n} Ordner zurückholen?", n=len(entries)), rows, facts, [],
                             _("Jetzt zurückholen"), self.deep, self)
         if not dlg.exec():
             return
         self._set_deep(dlg.deep.isChecked())
-        self.start([("restore", e.id) for e in entries])
+        prepared = self._close_writers(busy_paths)
+        if prepared is None:
+            return
+        self.start([("restore", e.id) for e in entries], *prepared)
+
+    # ------------------------------------------------------------------ Programme
+    def _readers(self, paths: list[str]) -> list[str]:
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            apps = procs.group(procs.scan(paths))
+        finally:
+            QApplication.restoreOverrideCursor()
+        return [a.name for a in apps if not a.writes]
+
+    def _close_writers(self, paths: list[str]) -> tuple[set, list] | None:
+        """Fragt nach, ob schreibende Programme beendet werden sollen.
+
+        Gibt (geduldete PIDs, Neustart-Befehle) zurück – oder None bei Abbruch.
+        """
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            busy = procs.writers(paths)
+        finally:
+            QApplication.restoreOverrideCursor()
+        if not busy:
+            return set(), []
+        dlg = AppsDialog(paths, self)
+        if dlg.exec():
+            return dlg.ignore_pids, dlg.result_restart()
+        # Abgebrochen, aber evtl. schon Programme beendet -> wieder starten
+        self._relaunch(dlg.result_restart())
+        return None
+
+    def _relaunch(self, cmds: list[list[str]]) -> None:
+        if not cmds:
+            return
+        self.log(_("Starte wieder: {apps}", apps=", ".join(os.path.basename(c[0]) for c in cmds)))
+        for err in procs.relaunch(cmds):
+            self.log(_("Neustart fehlgeschlagen: {err}", err=err))
 
     def _set_deep(self, on: bool) -> None:
         self.deep = on
         self.settings.setValue("verify/deep", on)
 
-    def start(self, tasks: list[tuple]) -> None:
-        opts = O.Options(deep_verify=self.deep)
+    def start(self, tasks: list[tuple], ignore_pids: set | None = None,
+              restart: list | None = None) -> None:
+        opts = O.Options(deep_verify=self.deep, ignore_pids=frozenset(ignore_pids or ()))
+        self.pending_restart = restart or []
         self.thread = QThread(self)
         self.worker = OpWorker(tasks, self.registry, opts)
         self.worker.moveToThread(self.thread)
@@ -915,6 +951,8 @@ class MainWindow(QMainWindow):
         self.thread.deleteLater()
         self.worker.deleteLater()
         self.thread = self.worker = None
+        self._relaunch(getattr(self, "pending_restart", []))
+        self.pending_restart = []
         self.cancel_btn.hide()
         self.progress.setRange(0, 1000)
         self.progress.setValue(1000 if ok and not errors else 0)

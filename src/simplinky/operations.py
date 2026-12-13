@@ -28,6 +28,7 @@ from .drives import SUPPORTED_FS, fstype_of
 from .fsutil import (Cancelled, SimplinkyError, copy_tree, disk_free, human,
                      prune_empty_parents, safe_rmtree, scan_tree, snapshot, verify_tree)
 from .i18n import _
+from .procs import writers
 
 MOVE_SUFFIX = ".simplinky-partial"
 BACKUP_SUFFIX = ".simplinky-alt"
@@ -64,6 +65,18 @@ class Options:
     deep_verify: bool = True
     reserve_bytes: int = 2 * 1000**3      # mindestens so viel muss frei bleiben
     allow_same_device: bool = False       # nur für Tests
+    check_writers: bool = True            # vor dem Tausch prüfen, ob noch jemand schreibt
+    ignore_pids: frozenset = frozenset()  # vom Benutzer ausdrücklich geduldete Prozesse
+
+
+def _guard_writers(path: str, opts: Options) -> None:
+    """Letzte Sicherung: Schreibt noch ein Programm, wird abgebrochen (Original bleibt)."""
+    if not opts.check_writers:
+        return
+    busy = writers([path], set(opts.ignore_pids))
+    if busy:
+        raise SimplinkyError(_("Ein Programm schreibt noch in den Ordner: {apps}. "
+                               "Bitte schließen und erneut versuchen.", apps=", ".join(busy)))
 
 
 def reserve_for(size: int, opts: Options) -> int:
@@ -187,6 +200,10 @@ def move_folder(source: str, target_root: str, registry: S.Registry,
         problems = verify_tree(src, staging, opts.deep_verify, rep.advance, rep.cancelled, src_snap=before)
         if problems:
             raise SimplinkyError(_("Kopie weicht ab:\n  {details}", details="\n  ".join(problems[:10])))
+        _guard_writers(src, opts)
+        if snapshot(src, rep.cancelled) != before:
+            raise SimplinkyError(_("Die Quelle wurde während des Kopierens verändert. "
+                                   "Bitte das zugehörige Programm schließen und erneut versuchen."))
         os.rename(staging, dest)
     except BaseException:
         rep.log(_("Abbruch – räume Teilkopie auf, die Quelle bleibt unverändert."))
@@ -292,6 +309,12 @@ def restore_entry(entry: S.Entry, registry: S.Registry,
         registry.set_status(entry, S.LINKED)
         raise
 
+    try:
+        _guard_writers(dest, opts)
+    except BaseException:
+        safe_rmtree(staging, [parent])
+        registry.set_status(entry, S.LINKED)
+        raise
     rep.phase(_("Ersetze Link durch Ordner"), 0)
     registry.set_status(entry, S.R_SWAPPING)
     os.unlink(src)
