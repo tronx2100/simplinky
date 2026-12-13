@@ -42,7 +42,7 @@ belegt ist.
 
 ```bash
 uv sync                    # eigene .venv mit PySide6
-uv run simplinky           # starten
+./start.sh                 # starten (legt die .venv bei Bedarf selbst an)
 uv run pytest              # Tests
 ./build.sh                 # Tests → PyInstaller-Einzeldatei → .deb in dist/
 ```
